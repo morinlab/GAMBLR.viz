@@ -199,21 +199,33 @@ pretty_lollipop_plot <- function(
             filter(!is.na(aa.length), !is.na(RefSeq)) %>%
             count(RefSeq, aa.length, sort = TRUE)
         if (nrow(gene_models) == 0) {
-            stop("No variant in maf_df has both a RefSeq and a Protein_position for ", gene,
-                 "; cannot determine the protein model.")
+            # no RefSeq (e.g. a transcript the annotation didn't map to one): the protein length still identifies
+            # the model; the domain table is then matched by length below
+            by_length <- maf_df %>% filter(!is.na(aa.length)) %>% count(aa.length, sort = TRUE)
+            if (nrow(by_length) == 0) {
+                stop("No variant in maf_df has a Protein_position for ", gene, "; cannot determine the protein model.")
+            }
+            warning("No RefSeq for ", gene, " in maf_df; choosing the protein model by its length (",
+                    by_length$aa.length[1], " aa).",
+                    if (nrow(by_length) > 1) " Variants on models of other lengths are dropped." else "")
+            maf_df <- maf_df %>%
+                filter(is.na(aa.length) | aa.length == by_length$aa.length[1]) %>%
+                mutate(RefSeq = NA_character_, aa.length = by_length$aa.length[1])
+        } else {
+            if (nrow(gene_models) > 1) {
+                print(gene_models)
+                warning("The provided maf_df has more than one gene model for the specified gene. ",
+                        "Selecting the most frequent one (", gene_models$RefSeq[1], ", ",
+                        gene_models$aa.length[1], " aa). Variants on other models are dropped.")
+            }
+            maf_df <- maf_df %>%
+                filter(RefSeq %in% gene_models$RefSeq[1]) %>%
+                mutate(aa.length = gene_models$aa.length[1])
         }
-        if (nrow(gene_models) > 1) {
-            print(gene_models)
-            warning("The provided maf_df has more than one gene model for the specified gene. ",
-                    "Selecting the most frequent one (", gene_models$RefSeq[1], ", ",
-                    gene_models$aa.length[1], " aa). Variants on other models are dropped.")
-        }
-        maf_df <- maf_df %>%
-            filter(RefSeq %in% gene_models$RefSeq[1]) %>%
-            mutate(aa.length = gene_models$aa.length[1])
 
         ##### Load the protein domain table for the current gene #####
 
+        own_model <- FALSE   # TRUE when the mutations stay on their own RefSeq (it isn't in the domain table)
         if (!is.null(refseq_id)) {
             refseq_id <- str_remove(refseq_id, "[.].*")
             protein_domain_subset <- GAMBLR.data::protein_domains %>%
@@ -226,18 +238,28 @@ pretty_lollipop_plot <- function(
             protein_domain_subset <- GAMBLR.data::protein_domains %>%
                 filter(HGNC == gene)
 
-            # Ensure RefSeq ID matches; if not, warn and fall back to all
-            # RefSeq models known for the gene rather than dropping
-            # everything
+            # The mutations' RefSeq isn't in the domain table: their positions are on that model, so they're drawn on
+            # it. A known model of the same length (the same protein under another accession) lends its domains;
+            # otherwise there are no domains. Drawing them on a model of another length would place them at the
+            # wrong residues, and keeping only mutations on the borrowed model's RefSeq would drop them all.
             if (!unique(maf_df$RefSeq) %in% protein_domain_subset$refseq.ID) {
+                same_length <- protein_domain_subset %>%
+                    filter(as.numeric(aa.length) == as.numeric(unique(maf_df$aa.length)))
                 warning(
-                    paste(
-                        "The RefSeq of the protein for the specified gene differs from the RefSeq of the protein in database.\n",
-                        "The RefSeq for the gene", gene, "in your maf data is ", unique(maf_df$RefSeq), ".\n",
-                        "The RefSeq(s) for the gene", gene, "in the protein database: ",
-                        paste(unique(protein_domain_subset$refseq.ID), collapse = ", "), ".\n"
-                    )
+                    "The RefSeq of ", gene, " in maf_df (", unique(maf_df$RefSeq), ", ", unique(maf_df$aa.length),
+                    " aa) isn't in the protein domain table (",
+                    paste(unique(protein_domain_subset$refseq.ID), collapse = ", "), "). ",
+                    if (nrow(same_length)) paste0("Using the domains of ", same_length$refseq.ID[1],
+                                                  ", which has the same length.")
+                    else "Plotting the mutations on their own model, without protein domains."
                 )
+                own_model <- TRUE
+                protein_domain_subset <- if (nrow(same_length)) {
+                    same_length %>% filter(refseq.ID == same_length$refseq.ID[1])
+                } else {
+                    data.frame(HGNC = gene, Start = -1, End = -1, Label = "", refseq.ID = NA_character_,
+                               aa.length = as.numeric(unique(maf_df$aa.length)))
+                }
             } else {
                 protein_domain_subset <- protein_domain_subset %>%
                     filter(refseq.ID %in% unique(maf_df$RefSeq))
@@ -246,7 +268,9 @@ pretty_lollipop_plot <- function(
             # Ensure AA length matches; if not, auto-infer the
             # closest-matching protein model (by minimum absolute
             # difference in length) instead of dropping everything
-            if (!unique(maf_df$aa.length) %in% protein_domain_subset$aa.length) {
+            if (own_model) {
+                # model already chosen above
+            } else if (!unique(maf_df$aa.length) %in% protein_domain_subset$aa.length) {
                 protein_domain_subset <- protein_domain_subset %>%
                     mutate(
                         difference = as.numeric(aa.length) - as.numeric(unique(maf_df$aa.length))
@@ -288,7 +312,7 @@ pretty_lollipop_plot <- function(
     ##### Count mutations according to user specified options #####
     gene_df <- maf_df
 
-    if (!no_domain_mode && !is.na(protein_domain_subset$refseq.ID[1])) {
+    if (!no_domain_mode && !own_model && !is.na(protein_domain_subset$refseq.ID[1])) {
         gene_df <- gene_df %>% filter(RefSeq == unique(protein_domain_subset$refseq.ID))
     }
 
