@@ -56,8 +56,24 @@
 #'   [pretty_colollipop_plot()]). Passing the maximum observed position across
 #'   *all* groups here keeps the x-axis range consistent across panels.
 #'   Ignored when a domain reference is available. Default `NULL`.
+#' @param hotspot_df Optional data frame of hotspots to draw as a track under
+#'   the protein domains: one row per hotspot residue, with columns `hotspot`
+#'   (its name), `residue` (amino acid position, on the same transcript as
+#'   `maf_df`), and optionally `status` (e.g. "Known hotspot (literature)",
+#'   "Curated", "Called"; sets the colour) and `label` (shown once per
+#'   hotspot). A hotspot's residues need not be contiguous: each gets a tick,
+#'   joined by a thin line. When given and neither `labelPos` nor `labelHGVSp`
+#'   is, the lollipop labels are the most common protein change in each
+#'   hotspot. Default `NULL` (no track).
+#' @param hotspot_colours Optional named vector of colours for the `status`
+#'   values of `hotspot_df`. Default: blue, vermilion and grey for "Known
+#'   hotspot (literature)", "Curated" and "Called".
+#' @param max_hotspot_lanes Most lanes in the hotspot track; beyond that, the
+#'   hotspots with the most residues are drawn and the rest counted in a
+#'   caption. Default 8.
 #'
-#' @return A list of plot and data objects.
+#' @return A list of plot and data objects (with `hotspot_track`, the track's
+#'   ggplot, when `hotspot_df` is given).
 #'
 #' @import dplyr ggplot2 ggrepel ggpubr GAMBLR.data
 #' @export
@@ -140,7 +156,10 @@ pretty_lollipop_plot <- function(
     limit_driver_regions     = NULL,
     region_df                = NULL,
     coef_limits              = NULL,
-    protein_length_min       = NULL
+    protein_length_min       = NULL,
+    hotspot_df               = NULL,
+    hotspot_colours          = NULL,
+    max_hotspot_lanes        = 8
 ){
     ##### Input checks #####
     if(missing(gene)){
@@ -163,6 +182,15 @@ pretty_lollipop_plot <- function(
     if(!is.null(labelHGVSp) & !by_allele){
         stop("Please set by_allele = TRUE when using labelHGVSp.
         When by_allele = FALSE, all alleles at the same position are counted together and HGVSp information is lost. ")
+    }
+
+    # a hotspot track: by default, label the most common protein change in each hotspot
+    if (!is.null(hotspot_df)) {
+        hotspot_df <- check_hotspot_df(hotspot_df)
+        if (is.null(labelPos) && is.null(labelHGVSp) && by_allele && nrow(hotspot_df)) {
+            top <- hotspot_top_changes(maf_df[maf_df$Hugo_Symbol == gene, , drop = FALSE], hotspot_df)
+            if (length(top)) labelHGVSp <- top
+        }
     }
 
 
@@ -493,7 +521,18 @@ pretty_lollipop_plot <- function(
     }
 
     ##### Combine domain and mutation plots #####
-    if (!no_domain_mode) {
+    hotspot_track <- NULL
+    if (!is.null(hotspot_df) && nrow(hotspot_df)) {
+        axis_plot <- if (!no_domain_mode) domain_plot else mutation_plot
+        xlim <- ggplot_build(axis_plot)$layout$panel_params[[1]]$x.range
+        hotspot_track <- draw_hotspot_track(hotspot_df, xlim, colours = hotspot_colours,
+                                            max_lanes = max_hotspot_lanes, font = font)
+    }
+    if (!is.null(hotspot_track)) {
+        panels <- if (!no_domain_mode) list(mutation_plot, domain_plot, hotspot_track) else list(mutation_plot, hotspot_track)
+        heights <- if (!no_domain_mode) c(3, 1, hotspot_track_height(hotspot_track)) else c(3, hotspot_track_height(hotspot_track))
+        combined_plot <- arrange_with_track(panels, heights, list(mutation_plot, hotspot_track))
+    } else if (!no_domain_mode) {
         combined_plot <- ggpubr::ggarrange(
             mutation_plot,
             domain_plot,
@@ -512,7 +551,8 @@ pretty_lollipop_plot <- function(
         domain_plot = domain_plot,
         mutation_plot = mutation_plot,
         gene_counts = gene_counts,
-        domain_data = domain_data
+        domain_data = domain_data,
+        hotspot_track = hotspot_track
     )
     return(to_return)
 }
