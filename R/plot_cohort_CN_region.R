@@ -231,6 +231,22 @@
 #' `colour_by`
 #' ("type" or "partner" for SVs; see [plot_ssm_density] for SSMs) and
 #' `max_classes` (SSM).
+#' @param expression_data Optional per-gene expression changes to draw as a
+#' track at the top, above the gene track: a data frame with gene, start
+#' (and optionally end and chrom) and the change in expression between
+#' samples with and without the copy number event at that gene (e.g. the
+#' `all` table of GAMBLR.chat's `expression_region_scan(own_copy_number =,
+#' full = TRUE)`), with optional confidence interval and q-value columns.
+#' Points at each gene's midpoint; significant genes in black; a dashed
+#' line at the change expected from dosage alone; the largest changes
+#' labelled.
+#' @param expression_height Height of the expression track relative to the
+#' frequency track. Default 0.8.
+#' @param expression_args Optional list for the expression track: `value`,
+#' `lower`, `upper` and `q` (column names; defaults "difference",
+#' "ci_lower", "ci_upper", "q_value"), `max_q` (default 0.05), `reference`
+#' (the dashed line; default log2(1.5) for gains, -1 for losses, NA for
+#' none), `n_labels` (default 5) and `label` (the y axis title).
 #' @param tiling_label Y-axis label of the tiling plot. Default NULL: chosen
 #' from the event types present, e.g. "deletion and LOH events" (losses with
 #' LOH information), "deletion events" (losses without it, or with only
@@ -380,6 +396,9 @@ plot_cohort_CN_region = function(seg_data,
                               ssm_samples = NULL,
                               ssm_height = 0.35,
                               ssm_args = list(),
+                              expression_data = NULL,
+                              expression_height = 0.8,
+                              expression_args = list(),
                               tiling_label = NULL,
                               tiling_min_rows = NULL,
                               tiling_resolution = 0.02,
@@ -1016,6 +1035,13 @@ plot_cohort_CN_region = function(seg_data,
     left_plots = c(list(genes_plot$plot), left_plots)
     left_heights = c(track_height, left_heights)
   }
+  # expression change per gene (optional), at the very top
+  expr_plot = if(is.null(expression_data)) NULL else
+    .expression_track(expression_data, chrom, start, end, direction, expression_args, base_size, x_scale)
+  if(!is.null(expr_plot)){
+    left_plots = c(list(expr_plot), left_plots)
+    left_heights = c(expression_height * rel_heights[1], left_heights)
+  }
   if(is.null(p_bar)){
     combined = cowplot::plot_grid(plotlist = left_plots, ncol = 1, align = "v",
                                   axis = "lr", rel_heights = left_heights)
@@ -1033,11 +1059,11 @@ plot_cohort_CN_region = function(seg_data,
     }
     # the bar chart beside the frequency track: padded to match its panel's
     # top and bottom, in a column with the same row heights
-    left_plots[[if(is.null(genes_plot)) 1 else 2]] = p_freq
+    k = (!is.null(genes_plot)) + (!is.null(expr_plot))   # rows above the frequency track
+    left_plots[[k + 1]] = p_freq
     left = cowplot::plot_grid(plotlist = left_plots, ncol = 1, align = "v",
                               axis = "lr", rel_heights = left_heights)
     bar_aligned = cowplot::align_plots(p_freq, p_bar, align = "h", axis = "tb")[[2]]
-    k = if(is.null(genes_plot)) 0 else 1
     legend_panel = if(legend_right) cowplot::ggdraw() +
       cowplot::draw_grob(legend, x = 0.02, y = 0.5, width = 0.96, height = 0.96,
                          hjust = 0, vjust = 0.5) else NULL
@@ -1052,13 +1078,14 @@ plot_cohort_CN_region = function(seg_data,
     # the legend centred vertically in the space below the bar chart
     bottom_right = if(legend_right && !legend_beside) legend_panel else NULL
     # rows: (gene track), frequency track, the rest
+    above = if(k > 0) sum(left_heights[seq_len(k)]) else 0
     right = if(legend_beside){
-      if(k == 1) cowplot::plot_grid(NULL, top_right, ncol = 1, rel_heights = left_heights)
+      if(k > 0) cowplot::plot_grid(NULL, top_right, ncol = 1, rel_heights = c(above, left_heights[k + 1]))
       else top_right
-    }else if(k == 1){
+    }else if(k > 0){
       cowplot::plot_grid(NULL, top_right, bottom_right, ncol = 1,
-                         rel_heights = c(left_heights[1], left_heights[2],
-                                         sum(left_heights[-(1:2)])))
+                         rel_heights = c(above, left_heights[k + 1],
+                                         sum(left_heights[-seq_len(k + 1)])))
     }else{
       cowplot::plot_grid(top_right, bottom_right, ncol = 1,
                          rel_heights = c(left_heights[1], sum(left_heights[-1])))

@@ -1490,3 +1490,44 @@ plot_region_genes = function(region = NULL, chrom = NULL, start = NULL, end = NU
   switch(other_genes, none = 0, all = Inf,
          auto = if(is.null(gene_models)) 30 else Inf)
 }
+
+# Expression-change track for plot_cohort_CN_region(): one point per gene at its midpoint (Mb), the change in its
+# expression between samples with and without the copy number event at that gene, with its confidence interval, a
+# dashed line at the change expected from dosage alone, significant genes in black and the largest changes labelled.
+# `d` is a data frame with gene, start (and optionally end), and the columns named in `a` (value, lower, upper, q).
+.expression_track = function(d, chrom, start, end, direction, a, base_size, x_scale){
+  a = utils::modifyList(list(value = "difference", lower = "ci_lower", upper = "ci_upper", q = "q_value",
+                             max_q = 0.05, reference = if(direction == "gain") log2(1.5) else -1,
+                             n_labels = 5, label = "expression change\n(~log2, 95% CI)"), a)
+  d = as.data.frame(d)
+  needed = c("gene", "start", a$value)
+  if(!all(needed %in% colnames(d))){
+    stop("expression_data needs columns ", paste(needed, collapse = ", "), call. = FALSE)
+  }
+  if(!"end" %in% colnames(d)) d$end = d$start
+  if("chrom" %in% colnames(d)) d = d[sub("^chr", "", as.character(d$chrom)) == sub("^chr", "", chrom), , drop = FALSE]
+  d$x = (d$start + d$end) / 2 / 1e6
+  d = d[d$x >= start / 1e6 & d$x <= end / 1e6 & !is.na(d[[a$value]]), , drop = FALSE]
+  if(nrow(d) == 0) return(NULL)
+  d$y = d[[a$value]]
+  has_ci = all(c(a$lower, a$upper) %in% colnames(d))
+  d$sig = if(a$q %in% colnames(d)) !is.na(d[[a$q]]) & d[[a$q]] < a$max_q else TRUE
+  # labelled: the largest changes in the event's direction among significant genes
+  ord = order(if(direction == "gain") -d$y else d$y)
+  lab = utils::head(d[ord, , drop = FALSE][d$sig[ord], , drop = FALSE], a$n_labels)
+  p = ggplot(d, aes(x = .data$x, y = .data$y)) +
+    geom_hline(yintercept = 0, colour = "grey75", linewidth = 0.3) +
+    (if(!is.null(a$reference) && !is.na(a$reference))
+      geom_hline(yintercept = a$reference, linetype = 2, colour = "grey45", linewidth = 0.3)) +
+    (if(has_ci) geom_errorbar(aes(ymin = .data[[a$lower]], ymax = .data[[a$upper]], colour = .data$sig),
+                              width = 0, alpha = 0.5, linewidth = 0.3)) +
+    geom_point(aes(colour = .data$sig), size = 1) +
+    ggrepel::geom_text_repel(data = lab, aes(label = .data$gene), size = base_size / 3.2, fontface = "italic",
+                             min.segment.length = 0, box.padding = 0.3, max.overlaps = Inf, seed = 1) +
+    scale_colour_manual(values = c(`TRUE` = "black", `FALSE` = "grey70"), guide = "none") +
+    x_scale + labs(x = NULL, y = a$label) +
+    theme_classic(base_size = base_size) +
+    theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(), axis.line.x = element_blank(),
+          axis.title.y = element_text(size = base_size * 0.8))
+  p
+}
