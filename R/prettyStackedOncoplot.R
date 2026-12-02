@@ -251,6 +251,9 @@ prettyStackedOncoplot <- function(these_samples_metadata,
   } else {
     maf_samples <- unique(maf_data$Tumor_Sample_Barcode)
   }
+  # one set of annotation colours for both panels: map_metadata_to_colours() picks random colours for columns without a
+  # GAMBL palette, so mapping them separately per panel gives the same track different colours
+  shared_colours <- map_metadata_to_colours(metadataColumns, these_samples_metadata, verbose = FALSE)[metadataColumns]
   used_gene_cn_states = !missing(gene_cn_states)
   if(used_gene_cn_states){
     if(is.null(rownames(gene_cn_states))){
@@ -447,6 +450,7 @@ prettyStackedOncoplot <- function(these_samples_metadata,
       #plot_width = plot_width,
       simplify_annotation = TRUE,
       return_inputs = TRUE,
+      custom_colours = shared_colours,
       row_names_side = row_names_side,
       pctFontSize = pctFontSize
     )
@@ -489,6 +493,8 @@ prettyStackedOncoplot <- function(these_samples_metadata,
           names(c(oncoplot_args, oncoplotArgs))
         ),
         function(x) {
+          # an argument given once (e.g. a named list of colours) is kept as it is; only duplicates are merged
+          if (length(x) == 1) return(x[[1]])
           if (any(sapply(x, is.data.frame))) {
             # If any element is a data frame, keep only the first data frame.
             df_indices <- which(sapply(x, is.data.frame))
@@ -557,7 +563,10 @@ prettyStackedOncoplot <- function(these_samples_metadata,
         width = plot_width,
         height = secondPlotHeight,
         backgroundColour = "white",
-        returnEverything = TRUE
+        returnEverything = TRUE,
+        # the oncoplot's annotation colours (prettyOncoplot maps them from the same metadata), so both panels' tracks
+        # match the one legend
+        customColours = shared_colours
       )
     }else if (plot_flavour == "oncoplot"){
       second_plot_args <- list(
@@ -583,6 +592,8 @@ prettyStackedOncoplot <- function(these_samples_metadata,
           names(c(second_plot_args, secondPlotArgs))
         ),
         function(x) {
+          # an argument given once (e.g. a named list of colours) is kept as it is; only duplicates are merged
+          if (length(x) == 1) return(x[[1]])
           if (any(sapply(x, is.data.frame))) {
             # If any element is a data frame, keep only the first data frame.
             df_indices <- which(sapply(x, is.data.frame))
@@ -792,7 +803,10 @@ prettyStackedOncoplot <- function(these_samples_metadata,
         width = plot_width,
         height = secondPlotHeight,
         backgroundColour = "white",
-        returnEverything = TRUE
+        returnEverything = TRUE,
+        # the oncoplot's annotation colours (prettyOncoplot maps them from the same metadata), so both panels' tracks
+        # match the one legend
+        customColours = shared_colours
       )
     }
     if(!missing(sortByGenes)){
@@ -827,6 +841,8 @@ prettyStackedOncoplot <- function(these_samples_metadata,
           names(c(second_plot_args, secondPlotArgs))
         ),
         function(x) {
+          # an argument given once (e.g. a named list of colours) is kept as it is; only duplicates are merged
+          if (length(x) == 1) return(x[[1]])
           if (any(sapply(x, is.data.frame))) {
             # If any element is a data frame, keep only the first data frame.
             df_indices <- which(sapply(x, is.data.frame))
@@ -869,6 +885,7 @@ prettyStackedOncoplot <- function(these_samples_metadata,
                           "plot_height" = oncoplotHeight,
                           "simplify_annotation" = TRUE,
                           "return_inputs" = TRUE,
+                          "custom_colours" = shared_colours,
                           pctFontSize = pctFontSize
     )
     if(pctFontSize==0){
@@ -884,6 +901,8 @@ prettyStackedOncoplot <- function(these_samples_metadata,
           names(c(oncoplot_args, oncoplotArgs))
         ),
         function(x) {
+          # an argument given once (e.g. a named list of colours) is kept as it is; only duplicates are merged
+          if (length(x) == 1) return(x[[1]])
           if (any(sapply(x, is.data.frame))) {
             # If any element is a data frame, keep only the first data frame.
             df_indices <- which(sapply(x, is.data.frame))
