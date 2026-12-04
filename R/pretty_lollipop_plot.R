@@ -56,8 +56,24 @@
 #'   [pretty_colollipop_plot()]). Passing the maximum observed position across
 #'   *all* groups here keeps the x-axis range consistent across panels.
 #'   Ignored when a domain reference is available. Default `NULL`.
+#' @param hotspot_df Optional data frame of hotspots to draw as a track under
+#'   the protein domains: one row per hotspot residue, with columns `hotspot`
+#'   (its name), `residue` (amino acid position, on the same transcript as
+#'   `maf_df`), and optionally `status` (e.g. "Known hotspot (literature)",
+#'   "Curated", "Called"; sets the colour) and `label` (shown once per
+#'   hotspot). A hotspot's residues need not be contiguous: each gets a tick,
+#'   joined by a thin line. When given and neither `labelPos` nor `labelHGVSp`
+#'   is, the lollipop labels are the most common protein change in each
+#'   hotspot. Default `NULL` (no track).
+#' @param hotspot_colours Optional named vector of colours for the `status`
+#'   values of `hotspot_df`. Default: blue, vermilion and grey for "Known
+#'   hotspot (literature)", "Curated" and "Called".
+#' @param max_hotspot_lanes Most lanes in the hotspot track; beyond that, the
+#'   hotspots with the most residues are drawn and the rest counted in a
+#'   caption. Default 8.
 #'
-#' @return A list of plot and data objects.
+#' @return A list of plot and data objects (with `hotspot_track`, the track's
+#'   ggplot, when `hotspot_df` is given).
 #'
 #' @import dplyr ggplot2 ggrepel ggpubr GAMBLR.data
 #' @export
@@ -140,7 +156,10 @@ pretty_lollipop_plot <- function(
     limit_driver_regions     = NULL,
     region_df                = NULL,
     coef_limits              = NULL,
-    protein_length_min       = NULL
+    protein_length_min       = NULL,
+    hotspot_df               = NULL,
+    hotspot_colours          = NULL,
+    max_hotspot_lanes        = 8
 ){
     ##### Input checks #####
     if(missing(gene)){
@@ -165,6 +184,15 @@ pretty_lollipop_plot <- function(
         When by_allele = FALSE, all alleles at the same position are counted together and HGVSp information is lost. ")
     }
 
+    # a hotspot track: by default, label the most common protein change in each hotspot
+    if (!is.null(hotspot_df)) {
+        hotspot_df <- check_hotspot_df(hotspot_df)
+        if (is.null(labelPos) && is.null(labelHGVSp) && by_allele && nrow(hotspot_df)) {
+            top <- hotspot_top_changes(maf_df[maf_df$Hugo_Symbol == gene, , drop = FALSE], hotspot_df)
+            if (length(top)) labelHGVSp <- top
+        }
+    }
+
 
     ##### Subset the maf to gene and variants of interest #####
 
@@ -186,51 +214,80 @@ pretty_lollipop_plot <- function(
             separate_longer_delim(RefSeq, delim = ",") %>%
             mutate(
                 RefSeq = str_remove(RefSeq, "[.].*"),
-                aa.length = str_remove(Protein_position, ".*/")
+                aa.length = str_remove(Protein_position, ".*/"),
+                # Rows without a protein position (e.g. splice sites) carry no
+                # model information; they inherit the selected model's length
+                aa.length = ifelse(aa.length %in% c("", "-"), NA_character_, aa.length)
             )
 
-        # Verify that all variants belong to a single gene model
-        if (length(unique(maf_df$RefSeq)) > 1) {
-            maf_df %>%
-                count(Hugo_Symbol, Transcript_ID, RefSeq, aa.length) %>%
-                print()
-            warning("The provided maf_df has more than one gene model for the specified gene.
-            Selecting the RefSeqID that appears more frequently. Some variants may be dropped ")
-            most_common <- maf_df %>%
-                count(RefSeq, sort = TRUE) %>%
-                slice(1) %>%
-                pull(RefSeq)
-
+        # Verify that all variants belong to a single gene model. Models are
+        # counted from rows that have a protein length; the most frequent
+        # RefSeq/length combination is kept.
+        gene_models <- maf_df %>%
+            filter(!is.na(aa.length), !is.na(RefSeq)) %>%
+            count(RefSeq, aa.length, sort = TRUE)
+        if (nrow(gene_models) == 0) {
+            # no RefSeq (e.g. a transcript the annotation didn't map to one): the protein length still identifies
+            # the model; the domain table is then matched by length below
+            by_length <- maf_df %>% filter(!is.na(aa.length)) %>% count(aa.length, sort = TRUE)
+            if (nrow(by_length) == 0) {
+                stop("No variant in maf_df has a Protein_position for ", gene, "; cannot determine the protein model.")
+            }
+            warning("No RefSeq for ", gene, " in maf_df; choosing the protein model by its length (",
+                    by_length$aa.length[1], " aa).",
+                    if (nrow(by_length) > 1) " Variants on models of other lengths are dropped." else "")
             maf_df <- maf_df %>%
-                filter(RefSeq == most_common)
+                filter(is.na(aa.length) | aa.length == by_length$aa.length[1]) %>%
+                mutate(RefSeq = NA_character_, aa.length = by_length$aa.length[1])
+        } else {
+            if (nrow(gene_models) > 1) {
+                print(gene_models)
+                warning("The provided maf_df has more than one gene model for the specified gene. ",
+                        "Selecting the most frequent one (", gene_models$RefSeq[1], ", ",
+                        gene_models$aa.length[1], " aa). Variants on other models are dropped.")
+            }
+            maf_df <- maf_df %>%
+                filter(RefSeq %in% gene_models$RefSeq[1]) %>%
+                mutate(aa.length = gene_models$aa.length[1])
         }
 
         ##### Load the protein domain table for the current gene #####
 
+        own_model <- FALSE   # TRUE when the mutations stay on their own RefSeq (it isn't in the domain table)
         if (!is.null(refseq_id)) {
             refseq_id <- str_remove(refseq_id, "[.].*")
-            protein_domain_subset <- protein_domains %>%
+            protein_domain_subset <- GAMBLR.data::protein_domains %>%
                 filter(HGNC == gene, refseq.ID == refseq_id)
             if (length(unique(protein_domain_subset$refseq.ID)) == 0) {
                 warning(paste("The provided refseq_id", refseq_id, "does not match any RefSeq IDs for the specified gene."))
                 protein_domain_subset <- data.frame()
             }
         } else {
-            protein_domain_subset <- protein_domains %>%
+            protein_domain_subset <- GAMBLR.data::protein_domains %>%
                 filter(HGNC == gene)
 
-            # Ensure RefSeq ID matches; if not, warn and fall back to all
-            # RefSeq models known for the gene rather than dropping
-            # everything
+            # The mutations' RefSeq isn't in the domain table: their positions are on that model, so they're drawn on
+            # it. A known model of the same length (the same protein under another accession) lends its domains;
+            # otherwise there are no domains. Drawing them on a model of another length would place them at the
+            # wrong residues, and keeping only mutations on the borrowed model's RefSeq would drop them all.
             if (!unique(maf_df$RefSeq) %in% protein_domain_subset$refseq.ID) {
+                same_length <- protein_domain_subset %>%
+                    filter(as.numeric(aa.length) == as.numeric(unique(maf_df$aa.length)))
                 warning(
-                    paste(
-                        "The RefSeq of the protein for the specified gene differs from the RefSeq of the protein in database.\n",
-                        "The RefSeq for the gene", gene, "in your maf data is ", unique(maf_df$RefSeq), ".\n",
-                        "The RefSeq(s) for the gene", gene, "in the protein database: ",
-                        paste(unique(protein_domain_subset$refseq.ID), collapse = ", "), ".\n"
-                    )
+                    "The RefSeq of ", gene, " in maf_df (", unique(maf_df$RefSeq), ", ", unique(maf_df$aa.length),
+                    " aa) isn't in the protein domain table (",
+                    paste(unique(protein_domain_subset$refseq.ID), collapse = ", "), "). ",
+                    if (nrow(same_length)) paste0("Using the domains of ", same_length$refseq.ID[1],
+                                                  ", which has the same length.")
+                    else "Plotting the mutations on their own model, without protein domains."
                 )
+                own_model <- TRUE
+                protein_domain_subset <- if (nrow(same_length)) {
+                    same_length %>% filter(refseq.ID == same_length$refseq.ID[1])
+                } else {
+                    data.frame(HGNC = gene, Start = -1, End = -1, Label = "", refseq.ID = NA_character_,
+                               aa.length = as.numeric(unique(maf_df$aa.length)))
+                }
             } else {
                 protein_domain_subset <- protein_domain_subset %>%
                     filter(refseq.ID %in% unique(maf_df$RefSeq))
@@ -239,12 +296,14 @@ pretty_lollipop_plot <- function(
             # Ensure AA length matches; if not, auto-infer the
             # closest-matching protein model (by minimum absolute
             # difference in length) instead of dropping everything
-            if (!unique(maf_df$aa.length) %in% protein_domain_subset$aa.length) {
+            if (own_model) {
+                # model already chosen above
+            } else if (!unique(maf_df$aa.length) %in% protein_domain_subset$aa.length) {
                 protein_domain_subset <- protein_domain_subset %>%
                     mutate(
                         difference = as.numeric(aa.length) - as.numeric(unique(maf_df$aa.length))
                     ) %>%
-                    filter(difference == min(abs(difference)))
+                    filter(abs(difference) == min(abs(difference)))
 
                 difference <- abs(protein_domain_subset$difference)
                 warning(
@@ -281,7 +340,7 @@ pretty_lollipop_plot <- function(
     ##### Count mutations according to user specified options #####
     gene_df <- maf_df
 
-    if (!no_domain_mode && !is.na(protein_domain_subset$refseq.ID[1])) {
+    if (!no_domain_mode && !own_model && !is.na(protein_domain_subset$refseq.ID[1])) {
         gene_df <- gene_df %>% filter(RefSeq == unique(protein_domain_subset$refseq.ID))
     }
 
@@ -296,6 +355,10 @@ pretty_lollipop_plot <- function(
             )
         ) %>%
         mutate(AA_position = gsub("^p\\.", "", HGVSp_Short)) %>%
+        # Variants without a codon in HGVSp_Short (e.g. some Splice_Region
+        # calls) cannot be placed; left in, they pool into one undrawn NA
+        # position whose count would set the y-axis limit
+        filter(!is.na(AA)) %>%
         arrange(AA)
 
     if(by_allele){
@@ -458,7 +521,18 @@ pretty_lollipop_plot <- function(
     }
 
     ##### Combine domain and mutation plots #####
-    if (!no_domain_mode) {
+    hotspot_track <- NULL
+    if (!is.null(hotspot_df) && nrow(hotspot_df)) {
+        axis_plot <- if (!no_domain_mode) domain_plot else mutation_plot
+        xlim <- ggplot_build(axis_plot)$layout$panel_params[[1]]$x.range
+        hotspot_track <- draw_hotspot_track(hotspot_df, xlim, colours = hotspot_colours,
+                                            max_lanes = max_hotspot_lanes, font = font)
+    }
+    if (!is.null(hotspot_track)) {
+        panels <- if (!no_domain_mode) list(mutation_plot, domain_plot, hotspot_track) else list(mutation_plot, hotspot_track)
+        heights <- if (!no_domain_mode) c(3, 1, hotspot_track_height(hotspot_track)) else c(3, hotspot_track_height(hotspot_track))
+        combined_plot <- arrange_with_track(panels, heights, list(mutation_plot, hotspot_track))
+    } else if (!no_domain_mode) {
         combined_plot <- ggpubr::ggarrange(
             mutation_plot,
             domain_plot,
@@ -477,7 +551,8 @@ pretty_lollipop_plot <- function(
         domain_plot = domain_plot,
         mutation_plot = mutation_plot,
         gene_counts = gene_counts,
-        domain_data = domain_data
+        domain_data = domain_data,
+        hotspot_track = hotspot_track
     )
     return(to_return)
 }
@@ -699,7 +774,10 @@ draw_mutation_plot <- function(
             nudge_x = 0,
             direction = "y",
             size = aa_label_size,
-            family = font
+            family = font,
+            # requested labels must not be dropped in dense genes
+            # (ggrepel's default max.overlaps = 10 silently removes them)
+            max.overlaps = Inf
         ) +
         labs(
             x = "AA Position",

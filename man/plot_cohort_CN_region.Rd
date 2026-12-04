@@ -52,6 +52,9 @@ plot_cohort_CN_region(
   ssm_samples = NULL,
   ssm_height = 0.35,
   ssm_args = list(),
+  expression_data = NULL,
+  expression_height = 0.8,
+  expression_args = list(),
   tiling_label = NULL,
   tiling_min_rows = NULL,
   tiling_resolution = 0.02,
@@ -244,6 +247,25 @@ settings (`outliers`, `outlier_ratio`, `outlier_k`, `outlier_min_events`,
 `colour_by`
 ("type" or "partner" for SVs; see [plot_ssm_density] for SSMs) and
 `max_classes` (SSM).}
+
+\item{expression_data}{Optional per-gene expression changes to draw as a
+track at the top, above the gene track: a data frame with gene, start
+(and optionally end and chrom) and the change in expression between
+samples with and without the copy number event at that gene (e.g. the
+`all` table of GAMBLR.chat's `expression_region_scan(own_copy_number =,
+full = TRUE)`), with optional confidence interval and q-value columns.
+Points at each gene's midpoint; significant genes in black; a dashed
+line at the change expected from dosage alone; the largest changes
+labelled.}
+
+\item{expression_height}{Height of the expression track relative to the
+frequency track. Default 0.8.}
+
+\item{expression_args}{Optional list for the expression track: `value`,
+`lower`, `upper` and `q` (column names; defaults "difference",
+"ci_lower", "ci_upper", "q_value"), `max_q` (default 0.05), `reference`
+(the dashed line; default log2(1.5) for gains, -1 for losses, NA for
+none), `n_labels` (default 5) and `label` (the y axis title).}
 
 \item{tiling_label}{Y-axis label of the tiling plot. Default NULL: chosen
 from the event types present, e.g. "deletion and LOH events" (losses with

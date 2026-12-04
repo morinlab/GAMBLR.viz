@@ -22,6 +22,8 @@ plot_ssm_density(
   split_by = NULL,
   split_order = NULL,
   ssm_samples = NULL,
+  covered_regions = NULL,
+  uncovered_label = "no mutation data",
   measure = "patients",
   colour_by = NULL,
   max_classes = 8,
@@ -99,6 +101,16 @@ denominator). Default: the samples in `these_samples_metadata` with
 `ssm_available` TRUE when it has that column (as from
 `GAMBLR.results::get_data_by_region`), otherwise all of them. See
 Details.}
+
+\item{covered_regions}{Optional regions the mutation data cover, e.g. the
+targets of a panel, or the regions a bundled data set stores all mutations
+for: a data frame with chrom, start and end columns, or "chr:start-end"
+strings. The rest of the window is shaded on every panel (with a caption),
+so an empty stretch isn't read as one without mutations. Default NULL
+(everything covered).}
+
+\item{uncovered_label}{The caption for the shaded parts: "Shaded: " and
+this. Default "no mutation data".}
 
 \item{measure}{"patients" (default), "samples" or "mutations".}
 

@@ -968,6 +968,34 @@ plot_sv_density = function(sv_data, region = NULL, chrom = NULL, start = NULL,
                        events = events, outliers = outlier_table) else combined
 }
 
+# The parts of chrom:start-end not covered by `covered`: a data frame with chrom (or chr/chromosome), start and end
+# columns, or "chr:start-end" strings. Chromosome names match with or without "chr". Returns a data frame of start/end.
+.uncovered_intervals = function(covered, chrom, start, end){
+  if(is.character(covered)){
+    m = regmatches(covered, regexec("^(chr)?([^:]+):([0-9,]+)-([0-9,]+)$", covered))
+    if(any(lengths(m) == 0)) stop("covered_regions strings must look like chr:start-end")
+    covered = data.frame(chrom = vapply(m, `[`, "", 3),
+                         start = as.numeric(gsub(",", "", vapply(m, `[`, "", 4))),
+                         end = as.numeric(gsub(",", "", vapply(m, `[`, "", 5))))
+  }
+  covered = as.data.frame(covered)
+  chrom_col = intersect(c("chrom", "chr", "chromosome", "Chromosome", "chr_name"), colnames(covered))[1]
+  if(is.na(chrom_col) || !all(c("start", "end") %in% colnames(covered))){
+    stop("covered_regions needs chrom, start and end columns (or chr:start-end strings)")
+  }
+  same = sub("^chr", "", as.character(covered[[chrom_col]])) == sub("^chr", "", as.character(chrom))
+  cov = covered[same & covered$end >= start & covered$start <= end, c("start", "end"), drop = FALSE]
+  cov = cov[order(cov$start), , drop = FALSE]
+  gaps = data.frame(start = numeric(0), end = numeric(0))
+  at = start
+  for(i in seq_len(nrow(cov))){
+    if(cov$start[i] > at) gaps = rbind(gaps, data.frame(start = at, end = cov$start[i]))
+    at = max(at, cov$end[i])
+  }
+  if(at < end) gaps = rbind(gaps, data.frame(start = at, end = end))
+  gaps
+}
+
 #' @title Plot simple somatic mutation density in a region
 #'
 #' @description Show, for one genomic window, how often samples (or
@@ -1026,6 +1054,14 @@ plot_sv_density = function(sv_data, region = NULL, chrom = NULL, start = NULL,
 #' `ssm_available` TRUE when it has that column (as from
 #' `GAMBLR.results::get_data_by_region`), otherwise all of them. See
 #' Details.
+#' @param covered_regions Optional regions the mutation data cover, e.g. the
+#' targets of a panel, or the regions a bundled data set stores all mutations
+#' for: a data frame with chrom, start and end columns, or "chr:start-end"
+#' strings. The rest of the window is shaded on every panel (with a caption),
+#' so an empty stretch isn't read as one without mutations. Default NULL
+#' (everything covered).
+#' @param uncovered_label The caption for the shaded parts: "Shaded: " and
+#' this. Default "no mutation data".
 #' @param measure "patients" (default), "samples" or "mutations".
 #' @param colour_by Optional class to stack by. See Details.
 #' @param max_classes Most classes shown; the rest are "other". Default 8.
@@ -1115,6 +1151,7 @@ plot_ssm_density = function(maf_data, region = NULL, chrom = NULL, start = NULL,
                            isoforms = "distinct_ends", shade_genes = TRUE, other_genes = "auto",
                             these_samples_metadata = NULL, split_by = NULL,
                             split_order = NULL, ssm_samples = NULL,
+                            covered_regions = NULL, uncovered_label = "no mutation data",
                             measure = "patients", colour_by = NULL, max_classes = 8,
                             outliers = "gap", outlier_ratio = 3, outlier_k = 1.5,
                             outlier_min_events = 20, outlier_scope = "window",
@@ -1171,6 +1208,17 @@ plot_ssm_density = function(maf_data, region = NULL, chrom = NULL, start = NULL,
                      class_colours = class_colours, mirror = mirror, y_scale = y_scale,
                      base_size = base_size) +
     labs(x = paste0("chr", w$chrom, " (Mb)"))
+  # sequence the mutation data don't cover (e.g. outside a panel's targets): shaded behind the bars, on every panel,
+  # so an empty stretch isn't read as one without mutations
+  if(!is.null(covered_regions)){
+    gaps = .uncovered_intervals(covered_regions, w$chrom, w$start, w$end)
+    if(nrow(gaps) > 0){
+      shade = annotate("rect", xmin = gaps$start / 1e6, xmax = gaps$end / 1e6, ymin = -Inf, ymax = Inf,
+                       fill = "grey50", alpha = 0.18)
+      p$layers = c(list(shade), p$layers)
+      p = p + labs(caption = paste0("Shaded: ", uncovered_label))
+    }
+  }
   combined = .with_gene_track(p, w, gene_track, base_size)
   if(return_data) list(plot = combined, region = w$region, density_plot = p, density = density,
                        events = events, outliers = outlier_table) else combined
@@ -1441,4 +1489,45 @@ plot_region_genes = function(region = NULL, chrom = NULL, start = NULL, end = NU
   other_genes = match.arg(other_genes, c("auto", "none", "all"))
   switch(other_genes, none = 0, all = Inf,
          auto = if(is.null(gene_models)) 30 else Inf)
+}
+
+# Expression-change track for plot_cohort_CN_region(): one point per gene at its midpoint (Mb), the change in its
+# expression between samples with and without the copy number event at that gene, with its confidence interval, a
+# dashed line at the change expected from dosage alone, significant genes in black and the largest changes labelled.
+# `d` is a data frame with gene, start (and optionally end), and the columns named in `a` (value, lower, upper, q).
+.expression_track = function(d, chrom, start, end, direction, a, base_size, x_scale){
+  a = utils::modifyList(list(value = "difference", lower = "ci_lower", upper = "ci_upper", q = "q_value",
+                             max_q = 0.05, reference = if(direction == "gain") log2(1.5) else -1,
+                             n_labels = 5, label = "expression change\n(~log2, 95% CI)"), a)
+  d = as.data.frame(d)
+  needed = c("gene", "start", a$value)
+  if(!all(needed %in% colnames(d))){
+    stop("expression_data needs columns ", paste(needed, collapse = ", "), call. = FALSE)
+  }
+  if(!"end" %in% colnames(d)) d$end = d$start
+  if("chrom" %in% colnames(d)) d = d[sub("^chr", "", as.character(d$chrom)) == sub("^chr", "", chrom), , drop = FALSE]
+  d$x = (d$start + d$end) / 2 / 1e6
+  d = d[d$x >= start / 1e6 & d$x <= end / 1e6 & !is.na(d[[a$value]]), , drop = FALSE]
+  if(nrow(d) == 0) return(NULL)
+  d$y = d[[a$value]]
+  has_ci = all(c(a$lower, a$upper) %in% colnames(d))
+  d$sig = if(a$q %in% colnames(d)) !is.na(d[[a$q]]) & d[[a$q]] < a$max_q else TRUE
+  # labelled: the largest changes in the event's direction among significant genes
+  ord = order(if(direction == "gain") -d$y else d$y)
+  lab = utils::head(d[ord, , drop = FALSE][d$sig[ord], , drop = FALSE], a$n_labels)
+  p = ggplot(d, aes(x = .data$x, y = .data$y)) +
+    geom_hline(yintercept = 0, colour = "grey75", linewidth = 0.3) +
+    (if(!is.null(a$reference) && !is.na(a$reference))
+      geom_hline(yintercept = a$reference, linetype = 2, colour = "grey45", linewidth = 0.3)) +
+    (if(has_ci) geom_errorbar(aes(ymin = .data[[a$lower]], ymax = .data[[a$upper]], colour = .data$sig),
+                              width = 0, alpha = 0.5, linewidth = 0.3)) +
+    geom_point(aes(colour = .data$sig), size = 1) +
+    ggrepel::geom_text_repel(data = lab, aes(label = .data$gene), size = base_size / 3.2, fontface = "italic",
+                             min.segment.length = 0, box.padding = 0.3, max.overlaps = Inf, seed = 1) +
+    scale_colour_manual(values = c(`TRUE` = "black", `FALSE` = "grey70"), guide = "none") +
+    x_scale + labs(x = NULL, y = a$label) +
+    theme_classic(base_size = base_size) +
+    theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(), axis.line.x = element_blank(),
+          axis.title.y = element_text(size = base_size * 0.8))
+  p
 }

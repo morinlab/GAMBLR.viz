@@ -42,6 +42,11 @@
 #'   (`c(-0.1, 0.5)`) for asymmetric limits. Values outside the range are
 #'   squished to the nearest endpoint colour. When `NULL` (default), limits
 #'   are set to `±max(|coef|)` across all panels automatically.
+#' @param hotspot_df,hotspot_colours,max_hotspot_lanes A hotspot track drawn
+#'   once under the protein domains, shared by all panels, as in
+#'   [pretty_lollipop_plot()]. When given and neither `labelPos` nor
+#'   `labelHGVSp` is passed in `...`, every panel labels the most common
+#'   protein change (across all groups) in each hotspot. Default `NULL`.
 #' @param ... Additional arguments forwarded to [pretty_lollipop_plot()] for
 #'   every panel (e.g. `by_allele`, `point_size_range`, `font`,
 #'   `refseq_id`). Do **not** pass `mirror`, `region_df`, `coef_limits`,
@@ -55,6 +60,7 @@
 #'     \item{`plot`}{The assembled `ggpubr` figure.}
 #'     \item{`lollipop_list`}{Named list of [pretty_lollipop_plot()] outputs,
 #'       one per group.}
+#'     \item{`hotspot_track`}{The hotspot track (when `hotspot_df` is given).}
 #'     \item{`domain_plot`}{The protein domain bar plot (taken from the first
 #'       group's result), or `NULL` if domain data are unavailable.}
 #'   }
@@ -72,6 +78,9 @@ stacked_lollipop_plot <- function(
     label_threshold          = 5,
     plot_title               = NULL,
     coef_scale_limits        = NULL,
+    hotspot_df               = NULL,
+    hotspot_colours          = NULL,
+    max_hotspot_lanes        = 8,
     ...
 ) {
     # ── input checks ─────────────────────────────────────────────────────────
@@ -92,7 +101,8 @@ stacked_lollipop_plot <- function(
     for (arg in c("maf_df", "gene", "plot_title", "label_threshold",
                   "mirror", "region_df", "coef_limits", "protein_length_min",
                   "highlight_driver_regions", "driver_region_alpha",
-                  "driver_region_padding", "limit_driver_regions")) {
+                  "driver_region_padding", "limit_driver_regions",
+                  "hotspot_df", "hotspot_colours", "max_hotspot_lanes")) {
         lollipop_args[[arg]] <- NULL
     }
 
@@ -122,6 +132,17 @@ stacked_lollipop_plot <- function(
         ))
     )
     protein_length_min <- suppressWarnings(max(combined_ssm$AA, na.rm = TRUE))
+
+    # hotspot track: label the most common change in each hotspot, across all groups, in every panel
+    if (!is.null(hotspot_df)) {
+        hotspot_df <- check_hotspot_df(hotspot_df)
+        by_allele <- if ("by_allele" %in% names(lollipop_args)) isTRUE(lollipop_args[["by_allele"]]) else TRUE
+        if (is.null(lollipop_args[["labelPos"]]) && is.null(lollipop_args[["labelHGVSp"]]) && by_allele &&
+            nrow(hotspot_df)) {
+            top <- hotspot_top_changes(combined_ssm, hotspot_df)
+            if (length(top)) lollipop_args[["labelHGVSp"]] <- top
+        }
+    }
     if (!is.finite(protein_length_min)) protein_length_min <- NULL
 
     region_df <- NULL
@@ -238,6 +259,15 @@ stacked_lollipop_plot <- function(
 
     domain_plot <- results[[group_names[1]]]$domain_plot
 
+    hotspot_track <- NULL
+    if (!is.null(hotspot_df) && nrow(hotspot_df)) {
+        axis_plot <- if (!is.null(domain_plot)) domain_plot else mutation_plots[[1]]
+        xlim <- ggplot_build(axis_plot)$layout$panel_params[[1]]$x.range
+        font <- if ("font" %in% names(lollipop_args)) lollipop_args[["font"]] else "sans"
+        hotspot_track <- draw_hotspot_track(hotspot_df, xlim, colours = hotspot_colours,
+                                            max_lanes = max_hotspot_lanes, font = font)
+    }
+
     if (!is.null(domain_plot)) {
         all_plots <- c(mutation_plots, list(domain_plot))
         heights   <- c(rep(3, n_groups), 1)
@@ -246,7 +276,11 @@ stacked_lollipop_plot <- function(
         heights   <- rep(1, n_groups)
     }
 
-    stacked_plot <- ggpubr::ggarrange(
+    if (!is.null(hotspot_track)) {
+        stacked_plot <- arrange_with_track(c(all_plots, list(hotspot_track)),
+                                           c(heights, hotspot_track_height(hotspot_track)),
+                                           list(mutation_plots[[1]], hotspot_track))
+    } else stacked_plot <- ggpubr::ggarrange(
         plotlist      = all_plots,
         ncol          = 1,
         align         = "v",
@@ -258,6 +292,7 @@ stacked_lollipop_plot <- function(
     return(list(
         plot          = stacked_plot,
         lollipop_list = results,
+        hotspot_track = hotspot_track,
         domain_plot   = domain_plot
     ))
 }

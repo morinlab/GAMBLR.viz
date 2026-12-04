@@ -15,6 +15,9 @@ stacked_lollipop_plot(
   label_threshold = 5,
   plot_title = NULL,
   coef_scale_limits = NULL,
+  hotspot_df = NULL,
+  hotspot_colours = NULL,
+  max_hotspot_lanes = 8,
   ...
 )
 }
@@ -65,6 +68,12 @@ scale. Supply either a single positive number (used symmetrically, e.g.
 squished to the nearest endpoint colour. When `NULL` (default), limits
 are set to `±max(|coef|)` across all panels automatically.}
 
+\item{hotspot_df, hotspot_colours, max_hotspot_lanes}{A hotspot track drawn
+once under the protein domains, shared by all panels, as in
+[pretty_lollipop_plot()]. When given and neither `labelPos` nor
+`labelHGVSp` is passed in `...`, every panel labels the most common
+protein change (across all groups) in each hotspot. Default `NULL`.}
+
 \item{...}{Additional arguments forwarded to [pretty_lollipop_plot()] for
 every panel (e.g. `by_allele`, `point_size_range`, `font`,
 `refseq_id`). Do **not** pass `mirror`, `region_df`, `coef_limits`,
@@ -79,6 +88,7 @@ A list with elements:
     \item{`plot`}{The assembled `ggpubr` figure.}
     \item{`lollipop_list`}{Named list of [pretty_lollipop_plot()] outputs,
       one per group.}
+    \item{`hotspot_track`}{The hotspot track (when `hotspot_df` is given).}
     \item{`domain_plot`}{The protein domain bar plot (taken from the first
       group's result), or `NULL` if domain data are unavailable.}
   }
