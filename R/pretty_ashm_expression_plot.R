@@ -32,6 +32,8 @@
 #' @param min_group Dose groups with fewer tumours than this are drawn faded.
 #'   Default 5.
 #' @param rel_widths Relative widths of the forest and dose panels.
+#' @param trend_q Optional q-values for the dose trends, named by pathology
+#'   (e.g. adjusted across a page's tests); shown instead of the trends' p.
 #'
 #' @return A cowplot grid of the two panels.
 #'
@@ -45,7 +47,7 @@
 #' pretty_ashm_expression_plot(res, "BCL2")
 #' }
 pretty_ashm_expression_plot <- function(results, gene, pathology_colours = NULL, rearranged_colours = NULL,
-                                        min_group = 5, rel_widths = c(1, 1.25)) {
+                                        min_group = 5, rel_widths = c(1, 1.25), trend_q = NULL) {
   results <- Filter(Negate(is.null), results)
   if (!length(results) || is.null(names(results))) stop("results must be a named list of ashm_region_expression() results")
   ents <- names(results)
@@ -107,8 +109,10 @@ pretty_ashm_expression_plot <- function(results, gene, pathology_colours = NULL,
   dd$small <- dd$n < min_group
   trend <- do.call(rbind, lapply(ents, function(e) {
     t <- results[[e]]$trend
+    q <- if (!is.null(trend_q) && e %in% names(trend_q)) trend_q[[e]] else NA
     data.frame(pathology = e, label = if (is.na(t$per_region)) "too few mutated to test" else
-      sprintf("%+.2f per region, p = %.2g", t$per_region, t$p_value))
+      if (!is.na(q)) sprintf("%+.2f per region, q = %.2g", t$per_region, q) else
+        sprintf("%+.2f per region, p = %.2g", t$per_region, t$p_value))
   }))
   trend$pathology <- factor(trend$pathology, levels = ents)
   point_aes <- if (oncogene) aes(colour = rearranged) else aes(colour = pathology)

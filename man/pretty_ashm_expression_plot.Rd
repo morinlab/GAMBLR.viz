@@ -10,7 +10,8 @@ pretty_ashm_expression_plot(
   pathology_colours = NULL,
   rearranged_colours = NULL,
   min_group = 5,
-  rel_widths = c(1, 1.25)
+  rel_widths = c(1, 1.25),
+  trend_q = NULL
 )
 }
 \arguments{
@@ -31,6 +32,9 @@ points).}
 Default 5.}
 
 \item{rel_widths}{Relative widths of the forest and dose panels.}
+
+\item{trend_q}{Optional q-values for the dose trends, named by pathology
+(e.g. adjusted across a page's tests); shown instead of the trends' p.}
 }
 \value{
 A cowplot grid of the two panels.
