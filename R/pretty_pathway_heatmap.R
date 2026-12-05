@@ -199,7 +199,7 @@ pretty_pathway_heatmap = function(hit_summary,
     if(is.null(entity_groups)) bars = bars + theme(strip.text.x = element_blank())
     bars = bars + theme(plot.margin = margin(5, 5, 0, 5))
     panels = c(list(bars), panels)
-    heights = c(1.1, heights)
+    heights = c(1.6, heights)
   }
   p = cowplot::plot_grid(plotlist = panels, ncol = 1, align = "v", axis = "lr", rel_heights = heights)
   if(!is.null(title) || !is.null(caption)){
