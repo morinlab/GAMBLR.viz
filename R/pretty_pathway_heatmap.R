@@ -191,13 +191,13 @@ pretty_pathway_heatmap = function(hit_summary,
       scale_fill_identity() +
       scale_y_continuous(limits = c(0, 110), breaks = c(0, 50, 100), expand = c(0, 0)) +
       facet_grid(. ~ group, scales = "free_x", space = "free_x") +
-      labs(x = NULL, y = "Any gene hit (%)") +
+      labs(x = NULL, y = "Any gene\nhit (%)") +
       theme_minimal(base_size = 11) +
       theme(panel.grid = element_blank(), axis.text.x = element_blank(), axis.line.y = element_line(),
             axis.ticks.y = element_line(), strip.text.x = element_text(hjust = 0, face = "bold"),
             panel.spacing.x = unit(10, "pt"))
     if(is.null(entity_groups)) bars = bars + theme(strip.text.x = element_blank())
-    bars = bars + theme(plot.margin = margin(5, 5, 0, 5))
+    bars = bars + theme(plot.margin = margin(5, 5, 6, 5))
     panels = c(list(bars), panels)
     heights = c(1.6, heights)
   }
