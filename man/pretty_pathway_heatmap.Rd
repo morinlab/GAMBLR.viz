@@ -22,6 +22,10 @@ pretty_pathway_heatmap(
   unknown_colour = "#636363",
   nothing_colour = "#D4D4D4",
   uncounted_colour = "#EDEDED",
+  mark_ashm = TRUE,
+  ashm_genes = NULL,
+  side_panel = TRUE,
+  module_labels = NULL,
   title = NULL,
   caption = NULL,
   text_size = 3
@@ -78,6 +82,21 @@ unknown, an empty \code{rule} in \code{hit_summary}).}
 \item{uncounted_colour}{Fill of cells scored for a gene not counted in the
 entity.}
 
+\item{mark_ashm}{Mark aSHM targets with a dagger after the gene name.
+Default TRUE.}
+
+\item{ashm_genes}{Optional aSHM target genes to mark. Default: read from
+GAMBLR.data's reference database (see Details).}
+
+\item{side_panel}{Draw the panel of frequencies with 95\% confidence
+intervals (from \code{ci_lower} and \code{ci_upper} in
+\code{hit_summary}) on the right. Filled squares with solid lines are
+counted; hollow squares with dashed lines are genes not counted in the
+entity. Default TRUE; FALSE for figures with many entities.}
+
+\item{module_labels}{Side of the module names: "left" or "right". Default
+"left" with the side panel, else "right".}
+
 \item{title, caption}{Optional title and caption.}
 
 \item{text_size}{Size of the cell text. Default 3.}
@@ -92,11 +111,11 @@ that entity (blue loss of function, red gain of function, grey unknown, as
 copy number losses and gains are coloured), its percentage written in it,
 and an outline where the entity is enriched against the others. A bar chart
 above gives the share of each entity's samples with a hit in any of the
-genes.
+genes, and a panel on the right each gene's frequency in each entity with
+its 95\% confidence interval. Known aSHM targets are marked with a dagger.
 }
 \details{
-The function draws what it is given and fetches nothing: count the
-hits with \code{GAMBLR.utils::apply_hit_rules()} and summarise them with
+The function draws the hits it is given: count them with \code{GAMBLR.utils::apply_hit_rules()} and summarise them with
 \code{GAMBLR.utils::summarize_hit_rules()}. Cells for an entity where a gene
 isn't counted (not on the entity's curated list) have a dotted outline. If
 the hits were scored with \code{apply_hit_rules(uncounted = TRUE)}, these
@@ -105,6 +124,10 @@ the any-gene bars or the enrichment tests); otherwise they are left blank,
 so they aren't mistaken for 0\% (a 0 is written in the cell). With conservative
 counting, genes of unknown role are counted but no mutation qualifies; their
 cells are plain grey.
+
+aSHM targets are by default the genes of GAMBLR.data's reference database
+flagged as aSHM targets in a curated gene list or named in its aSHM regions
+(a gene-level flag, from DLBCL genomes: not aSHM in each entity).
 }
 \examples{
 # made-up summary for three genes in two entities

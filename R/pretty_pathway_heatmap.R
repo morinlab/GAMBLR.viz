@@ -6,10 +6,10 @@
 #' copy number losses and gains are coloured), its percentage written in it,
 #' and an outline where the entity is enriched against the others. A bar chart
 #' above gives the share of each entity's samples with a hit in any of the
-#' genes.
+#' genes, and a panel on the right each gene's frequency in each entity with
+#' its 95\% confidence interval. Known aSHM targets are marked with a dagger.
 #'
-#' @details The function draws what it is given and fetches nothing: count the
-#' hits with \code{GAMBLR.utils::apply_hit_rules()} and summarise them with
+#' @details The function draws the hits it is given: count them with \code{GAMBLR.utils::apply_hit_rules()} and summarise them with
 #' \code{GAMBLR.utils::summarize_hit_rules()}. Cells for an entity where a gene
 #' isn't counted (not on the entity's curated list) have a dotted outline. If
 #' the hits were scored with \code{apply_hit_rules(uncounted = TRUE)}, these
@@ -18,6 +18,10 @@
 #' so they aren't mistaken for 0\% (a 0 is written in the cell). With conservative
 #' counting, genes of unknown role are counted but no mutation qualifies; their
 #' cells are plain grey.
+#'
+#' aSHM targets are by default the genes of GAMBLR.data's reference database
+#' flagged as aSHM targets in a curated gene list or named in its aSHM regions
+#' (a gene-level flag, from DLBCL genomes: not aSHM in each entity).
 #'
 #' @param hit_summary The result of \code{GAMBLR.utils::summarize_hit_rules()}:
 #'   a list with \code{genes} (entity, gene, role, n_samples, n_hit, frequency,
@@ -54,6 +58,17 @@
 #'   unknown, an empty \code{rule} in \code{hit_summary}).
 #' @param uncounted_colour Fill of cells scored for a gene not counted in the
 #'   entity.
+#' @param mark_ashm Mark aSHM targets with a dagger after the gene name.
+#'   Default TRUE.
+#' @param ashm_genes Optional aSHM target genes to mark. Default: read from
+#'   GAMBLR.data's reference database (see Details).
+#' @param side_panel Draw the panel of frequencies with 95\% confidence
+#'   intervals (from \code{ci_lower} and \code{ci_upper} in
+#'   \code{hit_summary}) on the right. Filled squares with solid lines are
+#'   counted; hollow squares with dashed lines are genes not counted in the
+#'   entity. Default TRUE; FALSE for figures with many entities.
+#' @param module_labels Side of the module names: "left" or "right". Default
+#'   "left" with the side panel, else "right".
 #' @param title,caption Optional title and caption.
 #' @param text_size Size of the cell text. Default 3.
 #'
@@ -92,6 +107,10 @@ pretty_pathway_heatmap = function(hit_summary,
                                   unknown_colour = "#636363",
                                   nothing_colour = "#D4D4D4",
                                   uncounted_colour = "#EDEDED",
+                                  mark_ashm = TRUE,
+                                  ashm_genes = NULL,
+                                  side_panel = TRUE,
+                                  module_labels = NULL,
                                   title = NULL,
                                   caption = NULL,
                                   text_size = 3){
@@ -131,6 +150,15 @@ pretty_pathway_heatmap = function(hit_summary,
     }
   }
   if(!nrow(gene_df) || !length(entity_order)) stop("nothing to draw: no gene is counted in any entity shown")
+  if(is.null(module_labels)) module_labels = if(side_panel) "left" else "right"
+  module_labels = match.arg(module_labels, c("left", "right"))
+  ashm_set = character(0)
+  if(mark_ashm){
+    if(is.null(ashm_genes)) ashm_genes = .known_ashm_genes()
+    is_ashm = vapply(gene_df$gene, function(g) any(GAMBLR.utils::expand_gene_aliases(g) %in% ashm_genes), TRUE)
+    ashm_set = gene_df$gene[is_ashm]
+  }
+  gene_label = function(x) ifelse(x %in% ashm_set, paste0(x, "\u2020"), x)
   group_of = function(e) if(is.null(entity_groups)) rep("", length(e)) else {
     g = unname(entity_groups[e]); g[is.na(g)] = ""; g }
   group_levels = unique(group_of(entity_order))
@@ -181,19 +209,52 @@ pretty_pathway_heatmap = function(hit_summary,
               width = 0.92, height = 0.88) +
     geom_text(aes(label = label, colour = text_colour), size = text_size) +
     scale_fill_identity() + scale_colour_identity() +
-    facet_grid(module ~ group, scales = "free", space = "free") +
+    scale_y_discrete(labels = gene_label) +
+    facet_grid(module ~ group, scales = "free", space = "free", labeller = labeller(module = label_wrap_gen(24)),
+               switch = if(module_labels == "left") "y" else NULL) +
     labs(x = NULL, y = NULL) +
     theme_minimal(base_size = 11) +
     theme(panel.grid = element_blank(), axis.text.y = element_text(face = "italic", size = 10),
           axis.text.x = element_text(angle = 45, hjust = 1, vjust = 1),
-          strip.text.x = element_blank(), strip.text.y = element_text(angle = 0, hjust = 0, colour = "grey35"),
+          strip.text.x = element_blank(), strip.placement = "outside",
+          strip.text.y.right = element_text(angle = 0, hjust = 0, colour = "grey35"),
+          strip.text.y.left = element_text(angle = 0, hjust = 1, colour = "grey35"),
           panel.spacing.x = unit(10, "pt"), panel.spacing.y = unit(6, "pt"))
+
+  side = NULL
+  if(side_panel){
+    s = d[d$scored & !d$nothing_qualifies, , drop = FALSE]
+    has_ci = all(c("ci_lower", "ci_upper") %in% colnames(s))
+    s$pct = 100 * s$frequency
+    s$lo = if(has_ci) 100 * s$ci_lower else s$pct
+    s$hi = if(has_ci) 100 * s$ci_upper else s$pct
+    s$entity = factor(s$entity, levels = entity_order)
+    ent_cols = entity_colours[entity_order]; ent_cols[is.na(ent_cols)] = "grey60"; names(ent_cols) = entity_order
+    s$col = unname(ent_cols[as.character(s$entity)])
+    s$pt_fill = ifelse(s$counted, s$col, "white")
+    pd = position_dodge(width = 0.8, orientation = "y", reverse = TRUE)
+    side = ggplot(s, aes(y = gene, group = entity)) +
+      geom_linerange(aes(xmin = lo, xmax = hi, colour = col, linetype = ifelse(counted, "solid", "22")),
+                     position = pd, linewidth = 0.45, orientation = "y") +
+      geom_point(aes(x = pct, fill = pt_fill, colour = col), shape = 22, size = 2.2, stroke = 0.6, position = pd) +
+      scale_fill_identity() + scale_colour_identity() + scale_linetype_identity() +
+      scale_x_continuous(limits = c(0, max(c(s$hi, 1), na.rm = TRUE) * 1.02), expand = expansion(mult = c(0, 0.02))) +
+      scale_y_discrete(drop = TRUE) +
+      facet_grid(module ~ ., scales = "free_y", space = "free_y") +
+      labs(x = if(has_ci) "% of samples\n(95% CI)" else "% of samples", y = NULL) +
+      theme_minimal(base_size = 11) +
+      theme(panel.grid.major.y = element_blank(), panel.grid.minor = element_blank(),
+            panel.grid.major.x = element_line(colour = "grey90", linewidth = 0.3),
+            axis.text.y = element_blank(), axis.title.x = element_text(size = 9, colour = "grey30"),
+            strip.text.y = element_blank(), panel.spacing.y = unit(6, "pt"),
+            panel.border = element_rect(colour = "grey85", fill = NA, linewidth = 0.3))
+  }
 
   legend = .pathway_heatmap_legend(lof_colour, gof_colour, unknown_colour, max_frequency, q_threshold,
                                    if(any(d$nothing_qualifies)) nothing_colour else NULL,
-                                   if(any(show_uncounted)) uncounted_colour else NULL)
+                                   if(any(show_uncounted)) uncounted_colour else NULL, length(ashm_set) > 0)
   panels = list(heat, legend)
-  n_keys = !is.null(q_threshold) + 1 + any(d$nothing_qualifies)
+  n_keys = !is.null(q_threshold) + 1 + any(d$nothing_qualifies) + (length(ashm_set) > 0)
   heights = c(max(2, 0.32 * length(gene_df$gene) + 0.25 * length(unique(gene_df$module))), 0.55 + 0.4 * max(0, n_keys - 2))
   if(show_any && nrow(an)){
     a = an[an$entity %in% entity_order, , drop = FALSE]
@@ -217,7 +278,19 @@ pretty_pathway_heatmap = function(hit_summary,
     panels = c(list(bars), panels)
     heights = c(1.6, heights)
   }
-  p = cowplot::plot_grid(plotlist = panels, ncol = 1, align = "v", axis = "lr", rel_heights = heights)
+  if(is.null(side)){
+    p = cowplot::plot_grid(plotlist = panels, ncol = 1, align = "v", axis = "lr", rel_heights = heights)
+  }else{
+    # heat and side panel share their rows; the bars above line up with the heat
+    hs = cowplot::align_plots(heat, side, align = "h", axis = "tb")
+    left_panels = panels
+    left_panels[[length(panels) - 1]] = hs[[1]]
+    left = cowplot::plot_grid(plotlist = left_panels, ncol = 1, align = "v", axis = "lr", rel_heights = heights)
+    right_panels = rep(list(NULL), length(panels))
+    right_panels[[length(panels) - 1]] = hs[[2]]
+    right = cowplot::plot_grid(plotlist = right_panels, ncol = 1, rel_heights = heights)
+    p = cowplot::plot_grid(left, right, nrow = 1, rel_widths = c(1, 0.32))
+  }
   if(!is.null(title) || !is.null(caption)){
     p = cowplot::ggdraw(p) + labs(title = title, caption = caption) +
       theme(plot.title = element_text(size = 14), plot.caption = element_text(colour = "grey35", hjust = 0))
@@ -227,9 +300,25 @@ pretty_pathway_heatmap = function(hit_summary,
 
 `%||%` = function(a, b) if(is.null(a)) b else a
 
+# Genes GAMBLR.data's reference database flags as aSHM targets: in a curated gene list's aSHM column, or named in
+# its aSHM regions. Empty (with a message) if the database can't be read.
+.known_ashm_genes = function(){
+  tryCatch({
+    con = GAMBLR.data::gambl_reference_db()
+    ge = dplyr::collect(dplyr::distinct(dplyr::select(dplyr::filter(dplyr::tbl(con, "gene_entity"),
+                                                                     ashm %in% c("TRUE", "1")), gene)))
+    ar = dplyr::collect(dplyr::distinct(dplyr::select(dplyr::filter(dplyr::tbl(con, "ashm_regions"),
+                                                                     gene != "None"), gene)))
+    unique(c(ge$gene, ar$gene))
+  }, error = function(e){
+    message("aSHM targets not marked: couldn't read GAMBLR.data's reference database (", conditionMessage(e), ")")
+    character(0)
+  })
+}
+
 # Legend for pretty_pathway_heatmap: a gradient strip per role, plus the outline and not-counted keys
 .pathway_heatmap_legend = function(lof_colour, gof_colour, unknown_colour, max_frequency, q_threshold,
-                                  nothing_colour = NULL, uncounted_colour = NULL){
+                                  nothing_colour = NULL, uncounted_colour = NULL, ashm = FALSE){
   steps = seq(0, 1, length.out = 12)
   cols = c(lof_colour, gof_colour, unknown_colour)
   names = c("Loss of function", "Gain of function", "Role unknown")
@@ -249,6 +338,8 @@ pretty_pathway_heatmap = function(hit_summary,
                                   "not counted in this entity (% shown, not in totals)"))
   if(!is.null(nothing_colour)) keys = rbind(keys, data.frame(fill = nothing_colour, colour = NA, linetype = "solid",
                                                              label = "role unknown: no mutation counted"))
+  if(ashm) keys = rbind(keys, data.frame(fill = NA, colour = NA, linetype = "solid",
+                                         label = "\u2020 known aSHM target (DLBCL)"))
   keys$y = 1.05 - 1.25 * (seq_len(nrow(keys)) - 1)
   g = ggplot() +
     geom_tile(data = strips, aes(x = x, y = 0, fill = fill), width = 0.42, height = 0.8) +
