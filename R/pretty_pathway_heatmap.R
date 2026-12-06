@@ -223,11 +223,13 @@ pretty_pathway_heatmap = function(hit_summary,
 
   side = NULL
   if(side_panel){
-    s = d[d$scored & !d$nothing_qualifies, , drop = FALSE]
+    # every gene keeps its row (so rows line up with the heat); nothing is drawn where no mutation can count
+    s = d[d$scored, , drop = FALSE]
     has_ci = all(c("ci_lower", "ci_upper") %in% colnames(s))
     s$pct = 100 * s$frequency
     s$lo = if(has_ci) 100 * s$ci_lower else s$pct
     s$hi = if(has_ci) 100 * s$ci_upper else s$pct
+    s$pct[s$nothing_qualifies] = NA; s$lo[s$nothing_qualifies] = NA; s$hi[s$nothing_qualifies] = NA
     s$entity = factor(s$entity, levels = entity_order)
     ent_cols = entity_colours[entity_order]; ent_cols[is.na(ent_cols)] = "grey60"; names(ent_cols) = entity_order
     s$col = unname(ent_cols[as.character(s$entity)])
@@ -235,8 +237,9 @@ pretty_pathway_heatmap = function(hit_summary,
     pd = position_dodge(width = 0.8, orientation = "y", reverse = TRUE)
     side = ggplot(s, aes(y = gene, group = entity)) +
       geom_linerange(aes(xmin = lo, xmax = hi, colour = col, linetype = ifelse(counted, "solid", "22")),
-                     position = pd, linewidth = 0.45, orientation = "y") +
-      geom_point(aes(x = pct, fill = pt_fill, colour = col), shape = 22, size = 2.2, stroke = 0.6, position = pd) +
+                     position = pd, linewidth = 0.45, orientation = "y", na.rm = TRUE) +
+      geom_point(aes(x = pct, fill = pt_fill, colour = col), shape = 22, size = 2.2, stroke = 0.6, position = pd,
+                 na.rm = TRUE) +
       scale_fill_identity() + scale_colour_identity() + scale_linetype_identity() +
       scale_x_continuous(limits = c(0, max(c(s$hi, 1), na.rm = TRUE) * 1.02), expand = expansion(mult = c(0, 0.02))) +
       scale_y_discrete(drop = TRUE) +
