@@ -11,8 +11,11 @@
 #' @details The function draws what it is given and fetches nothing: count the
 #' hits with \code{GAMBLR.utils::apply_hit_rules()} and summarise them with
 #' \code{GAMBLR.utils::summarize_hit_rules()}. Cells for an entity where a gene
-#' has no rule (not on the entity's curated list) are left blank, so they
-#' aren't mistaken for 0\% (a 0 is written in the cell). With conservative
+#' isn't counted (not on the entity's curated list) have a dotted outline. If
+#' the hits were scored with \code{apply_hit_rules(uncounted = TRUE)}, these
+#' cells show the gene's percentage in grey on a light grey fill (it isn't in
+#' the any-gene bars or the enrichment tests); otherwise they are left blank,
+#' so they aren't mistaken for 0\% (a 0 is written in the cell). With conservative
 #' counting, genes of unknown role are counted but no mutation qualifies; their
 #' cells are plain grey.
 #'
@@ -38,9 +41,10 @@
 #'   TRUE.
 #' @param min_samples Entities with fewer samples than this are left out (with
 #'   a message). Default 20; 0 keeps every entity.
-#' @param drop_uncounted Leave out genes not counted in any entity shown (no
-#'   hit rule there, e.g. not on any curated list up to the tier cut-off), with
-#'   a message. Default TRUE; FALSE keeps them as blank rows.
+#' @param drop_uncounted Leave out genes with no value in any entity shown
+#'   (no hit rule there, e.g. not on any curated list up to the tier cut-off,
+#'   and not scored with \code{uncounted = TRUE}), with a message. Default
+#'   TRUE; FALSE keeps them as blank rows.
 #' @param entity_colours Named vector of bar colours. Default
 #'   \code{GAMBLR.helpers::get_gambl_colours("pathology")}.
 #' @param lof_colour,gof_colour,unknown_colour Darkest cell colours for loss of
@@ -48,6 +52,8 @@
 #' @param nothing_colour Colour of cells where the gene is counted but no
 #'   mutation qualifies (conservative counting of a gene whose role is
 #'   unknown, an empty \code{rule} in \code{hit_summary}).
+#' @param uncounted_colour Fill of cells scored for a gene not counted in the
+#'   entity.
 #' @param title,caption Optional title and caption.
 #' @param text_size Size of the cell text. Default 3.
 #'
@@ -85,6 +91,7 @@ pretty_pathway_heatmap = function(hit_summary,
                                   gof_colour = "#B2182B",
                                   unknown_colour = "#636363",
                                   nothing_colour = "#D4D4D4",
+                                  uncounted_colour = "#EDEDED",
                                   title = NULL,
                                   caption = NULL,
                                   text_size = 3){
@@ -98,6 +105,8 @@ pretty_pathway_heatmap = function(hit_summary,
   if(!"module" %in% colnames(gene_df)) gene_df$module = ""
   gene_df$module[is.na(gene_df$module)] = ""
   gene_df = gene_df[!duplicated(gene_df$gene), , drop = FALSE]
+  if(!"counted" %in% colnames(gs)) gs$counted = TRUE
+  gs$counted = gs$counted %in% TRUE
   absent = setdiff(gene_df$gene, gs$gene)
   if(length(absent) && !drop_uncounted) message("No rows in hit_summary for: ", paste(absent, collapse = ", "),
                                                  " (shown as not counted)")
@@ -116,7 +125,7 @@ pretty_pathway_heatmap = function(hit_summary,
   if(drop_uncounted){
     uncounted = setdiff(gene_df$gene, gs$gene[gs$entity %in% entity_order])
     if(length(uncounted)){
-      message("Not counted in any entity shown (no rule up to the tier cut-off), left out: ",
+      message("No value in any entity shown (no rule up to the tier cut-off), left out: ",
               paste(uncounted, collapse = ", "))
       gene_df = gene_df[!gene_df$gene %in% uncounted, , drop = FALSE]
     }
@@ -135,12 +144,14 @@ pretty_pathway_heatmap = function(hit_summary,
   # every gene x entity cell, with the missing ones marked
   grid = expand.grid(gene = gene_df$gene, entity = entity_order, stringsAsFactors = FALSE)
   d = merge(grid, gs, by = c("gene", "entity"), all.x = TRUE)
-  d$counted = !is.na(d$frequency)
+  d$scored = !is.na(d$frequency)
+  d$counted = d$scored & d$counted %in% TRUE
+  d$uncounted_value = d$scored & !d$counted
   d$module = factor(gene_df$module[match(d$gene, gene_df$gene)], levels = unique(gene_df$module))
   d$gene = factor(d$gene, levels = rev(gene_df$gene))
   d$group = factor(group_of(d$entity), levels = group_levels)
   d$x = factor(lab(d$entity), levels = x_levels)
-  if(is.null(max_frequency)) max_frequency = max(c(d$frequency, 0.01), na.rm = TRUE)
+  if(is.null(max_frequency)) max_frequency = max(c(d$frequency[d$counted], 0.01), na.rm = TRUE)
   role = ifelse(startsWith(as.character(d$role), "lof"), "lof", ifelse(startsWith(as.character(d$role), "gof"), "gof", "unknown"))
   ramp = function(col) grDevices::colorRamp(c("#F7F7F7", col))
   ramps = list(lof = ramp(lof_colour), gof = ramp(gof_colour), unknown = ramp(unknown_colour))
@@ -154,15 +165,18 @@ pretty_pathway_heatmap = function(hit_summary,
   d$nothing_qualifies = d$counted & !is.na(d$rule) & d$rule == ""
   d$fill[d$nothing_qualifies] = nothing_colour
   pct = 100 * d$frequency
-  d$label = ifelse(!d$counted | d$nothing_qualifies, "", ifelse(pct > 0 & pct < 1, "<1", sprintf("%.0f", pct)))
-  d$text_colour = ifelse(d$counted & shade > 0.55, "white", "grey20")
+  # not counted but scored (uncounted = TRUE), with a rule that can be hit: number shown in grey
+  show_uncounted = d$uncounted_value & !(!is.na(d$rule) & d$rule == "")
+  d$label = ifelse(!(d$counted | show_uncounted) | d$nothing_qualifies, "",
+                   ifelse(pct > 0 & pct < 1, "<1", sprintf("%.0f", pct)))
+  d$text_colour = ifelse(d$counted & shade > 0.55, "white", ifelse(d$counted, "grey20", "grey45"))
   d$enriched = !is.null(q_threshold) & d$counted & !is.na(d$q_value) & d$q_value < q_threshold &
     !is.na(d$odds_ratio %||% NA) & (d$odds_ratio %||% Inf) > 1
 
   heat = ggplot(d, aes(x = x, y = gene)) +
     geom_tile(aes(fill = fill), colour = "white", linewidth = 0.8) +
-    geom_tile(data = d[!d$counted, , drop = FALSE], fill = "white", colour = "grey70", linetype = "dotted",
-              linewidth = 0.4, width = 0.94, height = 0.9) +
+    geom_tile(data = d[!d$counted, , drop = FALSE], aes(fill = ifelse(uncounted_value, uncounted_colour, "white")),
+              colour = "grey55", linetype = "dotted", linewidth = 0.4, width = 0.94, height = 0.9) +
     geom_tile(data = d[d$enriched, , drop = FALSE], fill = NA, colour = "black", linewidth = 0.7,
               width = 0.92, height = 0.88) +
     geom_text(aes(label = label, colour = text_colour), size = text_size) +
@@ -176,9 +190,11 @@ pretty_pathway_heatmap = function(hit_summary,
           panel.spacing.x = unit(10, "pt"), panel.spacing.y = unit(6, "pt"))
 
   legend = .pathway_heatmap_legend(lof_colour, gof_colour, unknown_colour, max_frequency, q_threshold,
-                                   if(any(d$nothing_qualifies)) nothing_colour else NULL)
+                                   if(any(d$nothing_qualifies)) nothing_colour else NULL,
+                                   if(any(show_uncounted)) uncounted_colour else NULL)
   panels = list(heat, legend)
-  heights = c(max(2, 0.32 * length(gene_df$gene) + 0.25 * length(unique(gene_df$module))), 0.55)
+  n_keys = !is.null(q_threshold) + 1 + any(d$nothing_qualifies)
+  heights = c(max(2, 0.32 * length(gene_df$gene) + 0.25 * length(unique(gene_df$module))), 0.55 + 0.4 * max(0, n_keys - 2))
   if(show_any && nrow(an)){
     a = an[an$entity %in% entity_order, , drop = FALSE]
     a$x = factor(lab(a$entity), levels = x_levels)
@@ -213,7 +229,7 @@ pretty_pathway_heatmap = function(hit_summary,
 
 # Legend for pretty_pathway_heatmap: a gradient strip per role, plus the outline and not-counted keys
 .pathway_heatmap_legend = function(lof_colour, gof_colour, unknown_colour, max_frequency, q_threshold,
-                                  nothing_colour = NULL){
+                                  nothing_colour = NULL, uncounted_colour = NULL){
   steps = seq(0, 1, length.out = 12)
   cols = c(lof_colour, gof_colour, unknown_colour)
   names = c("Loss of function", "Gain of function", "Role unknown")
@@ -225,23 +241,24 @@ pretty_pathway_heatmap = function(hit_summary,
                     label = rep(c("0%", sprintf("%.0f%%", 100 * max_frequency)), each = 3))
   titles = data.frame(x = left, y = 0.95, label = names)
   key_x = 22
+  keys = data.frame(fill = character(0), colour = character(0), linetype = character(0), label = character(0))
+  if(!is.null(q_threshold)) keys = rbind(keys, data.frame(fill = NA, colour = "black", linetype = "solid",
+                                                          label = paste0("enriched vs. the other entities (q < ", q_threshold, ")")))
+  keys = rbind(keys, data.frame(fill = uncounted_colour %||% "white", colour = "grey55", linetype = "dotted",
+                                label = if(is.null(uncounted_colour)) "not counted in this entity" else
+                                  "not counted in this entity (% shown, not in totals)"))
+  if(!is.null(nothing_colour)) keys = rbind(keys, data.frame(fill = nothing_colour, colour = NA, linetype = "solid",
+                                                             label = "role unknown: no mutation counted"))
+  keys$y = 1.05 - 1.25 * (seq_len(nrow(keys)) - 1)
   g = ggplot() +
     geom_tile(data = strips, aes(x = x, y = 0, fill = fill), width = 0.42, height = 0.8) +
     geom_text(data = ends, aes(x = x, y = y, label = label, hjust = hjust), size = 2.8, colour = "grey30") +
     geom_text(data = titles, aes(x = x, y = y, label = label), size = 3.2, hjust = 0) +
-    geom_tile(aes(x = key_x, y = -0.45), fill = "white", colour = "grey60", linetype = "dotted", width = 0.8, height = 0.7) +
-    geom_text(aes(x = key_x + 0.7, y = -0.45, label = "not counted in this entity"), size = 3, hjust = 0) +
-    scale_fill_identity() +
-    coord_cartesian(xlim = c(0, 34), ylim = c(-1.7, 1.3), clip = "off") +
+    geom_tile(data = keys, aes(x = key_x, y = y, fill = fill, colour = colour, linetype = linetype),
+              linewidth = 0.5, width = 0.7, height = 0.7) +
+    geom_text(data = keys, aes(x = key_x + 0.7, y = y, label = label), size = 3, hjust = 0) +
+    scale_fill_identity() + scale_colour_identity() + scale_linetype_identity() +
+    coord_cartesian(xlim = c(0, 34), ylim = c(min(-1.7, min(keys$y) - 0.5), 1.4), clip = "off") +
     theme_void()
-  if(!is.null(nothing_colour)){
-    g = g + geom_tile(aes(x = key_x, y = -1.35), fill = nothing_colour, width = 0.8, height = 0.7) +
-      geom_text(aes(x = key_x + 0.7, y = -1.35, label = "role unknown: no mutation counted"), size = 3, hjust = 0)
-  }
-  if(!is.null(q_threshold)){
-    g = g + geom_tile(aes(x = key_x, y = 0.55), fill = NA, colour = "black", linewidth = 0.7, width = 0.8, height = 0.7) +
-      geom_text(aes(x = key_x + 0.7, y = 0.55, label = paste0("enriched vs. the other entities (q < ", q_threshold, ")")),
-                size = 3, hjust = 0)
-  }
   g
 }

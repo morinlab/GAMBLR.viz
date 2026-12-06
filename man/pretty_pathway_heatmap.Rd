@@ -21,6 +21,7 @@ pretty_pathway_heatmap(
   gof_colour = "#B2182B",
   unknown_colour = "#636363",
   nothing_colour = "#D4D4D4",
+  uncounted_colour = "#EDEDED",
   title = NULL,
   caption = NULL,
   text_size = 3
@@ -59,9 +60,10 @@ TRUE.}
 \item{min_samples}{Entities with fewer samples than this are left out (with
 a message). Default 20; 0 keeps every entity.}
 
-\item{drop_uncounted}{Leave out genes not counted in any entity shown (no
-hit rule there, e.g. not on any curated list up to the tier cut-off), with
-a message. Default TRUE; FALSE keeps them as blank rows.}
+\item{drop_uncounted}{Leave out genes with no value in any entity shown
+(no hit rule there, e.g. not on any curated list up to the tier cut-off,
+and not scored with \code{uncounted = TRUE}), with a message. Default
+TRUE; FALSE keeps them as blank rows.}
 
 \item{entity_colours}{Named vector of bar colours. Default
 \code{GAMBLR.helpers::get_gambl_colours("pathology")}.}
@@ -72,6 +74,9 @@ function, gain of function and unknown role.}
 \item{nothing_colour}{Colour of cells where the gene is counted but no
 mutation qualifies (conservative counting of a gene whose role is
 unknown, an empty \code{rule} in \code{hit_summary}).}
+
+\item{uncounted_colour}{Fill of cells scored for a gene not counted in the
+entity.}
 
 \item{title, caption}{Optional title and caption.}
 
@@ -93,8 +98,11 @@ genes.
 The function draws what it is given and fetches nothing: count the
 hits with \code{GAMBLR.utils::apply_hit_rules()} and summarise them with
 \code{GAMBLR.utils::summarize_hit_rules()}. Cells for an entity where a gene
-has no rule (not on the entity's curated list) are left blank, so they
-aren't mistaken for 0\% (a 0 is written in the cell). With conservative
+isn't counted (not on the entity's curated list) have a dotted outline. If
+the hits were scored with \code{apply_hit_rules(uncounted = TRUE)}, these
+cells show the gene's percentage in grey on a light grey fill (it isn't in
+the any-gene bars or the enrichment tests); otherwise they are left blank,
+so they aren't mistaken for 0\% (a 0 is written in the cell). With conservative
 counting, genes of unknown role are counted but no mutation qualifies; their
 cells are plain grey.
 }
