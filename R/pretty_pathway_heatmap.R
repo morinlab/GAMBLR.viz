@@ -252,9 +252,10 @@ pretty_pathway_heatmap = function(hit_summary,
 
   legend = .pathway_heatmap_legend(lof_colour, gof_colour, unknown_colour, max_frequency, q_threshold,
                                    if(any(d$nothing_qualifies)) nothing_colour else NULL,
-                                   if(any(show_uncounted)) uncounted_colour else NULL, length(ashm_set) > 0)
+                                   if(any(show_uncounted)) uncounted_colour else NULL, length(ashm_set) > 0,
+                                   any(!d$counted))
   panels = list(heat, legend)
-  n_keys = !is.null(q_threshold) + 1 + any(d$nothing_qualifies) + (length(ashm_set) > 0)
+  n_keys = !is.null(q_threshold) + any(!d$counted) + any(d$nothing_qualifies) + (length(ashm_set) > 0)
   heights = c(max(2, 0.32 * length(gene_df$gene) + 0.25 * length(unique(gene_df$module))), 0.55 + 0.4 * max(0, n_keys - 2))
   if(show_any && nrow(an)){
     a = an[an$entity %in% entity_order, , drop = FALSE]
@@ -318,7 +319,8 @@ pretty_pathway_heatmap = function(hit_summary,
 
 # Legend for pretty_pathway_heatmap: a gradient strip per role, plus the outline and not-counted keys
 .pathway_heatmap_legend = function(lof_colour, gof_colour, unknown_colour, max_frequency, q_threshold,
-                                  nothing_colour = NULL, uncounted_colour = NULL, ashm = FALSE){
+                                  nothing_colour = NULL, uncounted_colour = NULL, ashm = FALSE,
+                                  not_counted = TRUE){
   steps = seq(0, 1, length.out = 12)
   cols = c(lof_colour, gof_colour, unknown_colour)
   names = c("Loss of function", "Gain of function", "Role unknown")
@@ -333,9 +335,10 @@ pretty_pathway_heatmap = function(hit_summary,
   keys = data.frame(fill = character(0), colour = character(0), linetype = character(0), label = character(0))
   if(!is.null(q_threshold)) keys = rbind(keys, data.frame(fill = NA, colour = "black", linetype = "solid",
                                                           label = paste0("enriched vs. the other entities (q < ", q_threshold, ")")))
-  keys = rbind(keys, data.frame(fill = uncounted_colour %||% "white", colour = "grey55", linetype = "dotted",
-                                label = if(is.null(uncounted_colour)) "not counted in this entity" else
-                                  "not counted in this entity (% shown, not in totals)"))
+  if(not_counted) keys = rbind(keys, data.frame(fill = uncounted_colour %||% "white", colour = "grey55",
+                                                linetype = "dotted",
+                                                label = if(is.null(uncounted_colour)) "not counted in this entity" else
+                                                  "not counted in this entity (% shown, not in totals)"))
   if(!is.null(nothing_colour)) keys = rbind(keys, data.frame(fill = nothing_colour, colour = NA, linetype = "solid",
                                                              label = "role unknown: no mutation counted"))
   if(ashm) keys = rbind(keys, data.frame(fill = NA, colour = NA, linetype = "solid",
