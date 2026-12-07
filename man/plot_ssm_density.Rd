@@ -215,7 +215,10 @@ the samples appearing in `maf_data` are used (with a message).
 Variant_Classification), "substitution" (the six pyrimidine-centred
 substitution classes, and indels) or any column of `maf_data`, such as the
 motif column added by [GAMBLR.utils::annotate_ssm_context] (e.g. WRCY:
-SITE / MOTIF / FALSE) or a trinucleotide context column. A unit counts
+SITE / MOTIF / FALSE) or a trinucleotide context column, or a column of
+`these_samples_metadata` such as COO_consensus (each mutation takes its
+sample's value; colours from [map_metadata_to_colours] unless
+`class_colours` is given, samples without a value as "NA"). A unit counts
 once per bin, in the first class by legend order (most common first);
 classes beyond `max_classes` are combined as "other".
 }

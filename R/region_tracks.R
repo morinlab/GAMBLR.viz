@@ -512,7 +512,7 @@ region_window = function(genes = NULL, flank = 5e6, region = NULL, chrom = NULL,
                       size = base_size / 3.8, fontface = "bold", vjust = 0.45,
                       inherit.aes = FALSE)
   }
-  p = p + scale_x_continuous(limits = c(start, end) / 1e6, expand = c(0, 0)) +
+  p = p + scale_x_continuous(limits = c(start, end) / 1e6, expand = c(0, 0), labels = .mb_labels) +
     scale_y_continuous(limits = c(0.75, n + 0.8), expand = c(0, 0)) +
     coord_cartesian(clip = "off") +
     theme_void(base_size = base_size) +
@@ -615,7 +615,7 @@ region_window = function(genes = NULL, flank = 5e6, region = NULL, chrom = NULL,
   facet_first = if(two_mirrored) NULL else group_label[[groups[1]]]
   .behind(p, .gene_layers(marks, start, end, base_size, with_labels = gene_labels,
                           label_facet = facet_first, facet_levels = group_label[groups])) +
-    scale_x_continuous(limits = c(start, end) / 1e6, expand = c(0, 0)) +
+    scale_x_continuous(limits = c(start, end) / 1e6, expand = c(0, 0), labels = .mb_labels) +
     labs(x = NULL, y = y_label) +
     theme_classic(base_size = base_size) +
     theme(strip.background = element_blank(), strip.placement = "outside",
@@ -1025,7 +1025,10 @@ plot_sv_density = function(sv_data, region = NULL, chrom = NULL, start = NULL,
 #' Variant_Classification), "substitution" (the six pyrimidine-centred
 #' substitution classes, and indels) or any column of `maf_data`, such as the
 #' motif column added by [GAMBLR.utils::annotate_ssm_context] (e.g. WRCY:
-#' SITE / MOTIF / FALSE) or a trinucleotide context column. A unit counts
+#' SITE / MOTIF / FALSE) or a trinucleotide context column, or a column of
+#' `these_samples_metadata` such as COO_consensus (each mutation takes its
+#' sample's value; colours from [map_metadata_to_colours] unless
+#' `class_colours` is given, samples without a value as "NA"). A unit counts
 #' once per bin, in the first class by legend order (most common first);
 #' classes beyond `max_classes` are combined as "other".
 #'
@@ -1182,6 +1185,20 @@ plot_ssm_density = function(maf_data, region = NULL, chrom = NULL, start = NULL,
                         if(measure == "mutations") "samples" else measure)
   if(nrow(units$map) == 0){
     stop("no samples with mutation data (among these_samples_metadata)")
+  }
+  # colour_by a metadata column (e.g. COO_consensus): each mutation takes its sample's value
+  if(!is.null(colour_by) && !colour_by %in% c("coding", "substitution") &&
+     !colour_by %in% colnames(maf_data) && !is.null(these_samples_metadata) &&
+     colour_by %in% colnames(these_samples_metadata)){
+    md = as.data.frame(these_samples_metadata)
+    ids = if("Tumor_Sample_Barcode" %in% colnames(maf_data)) maf_data$Tumor_Sample_Barcode else maf_data$sample_id
+    maf_data[[colour_by]] = as.character(md[[colour_by]][match(as.character(ids), md$sample_id)])
+    if(is.null(class_colours)){
+      class_colours = .group_colours(unique(as.character(md[[colour_by]])), md, colour_by)
+    }
+    if(!is.null(class_colours) && !"NA" %in% names(class_colours)){
+      class_colours = c(class_colours, "NA" = "#ACADAF")
+    }
   }
   points = .ssm_points(maf_data, w$chrom, w$start, w$end, colour_by, max_classes)
   all_ids = .ssm_sample_ids(maf_data)
@@ -1489,6 +1506,17 @@ plot_region_genes = function(region = NULL, chrom = NULL, start = NULL, end = NU
   other_genes = match.arg(other_genes, c("auto", "none", "all"))
   switch(other_genes, none = 0, all = Inf,
          auto = if(is.null(gene_models)) 30 else Inf)
+}
+
+# Axis labels in Mb with the fewest decimals that keep them distinct, so a window of a few hundred bases doesn't
+# repeat one rounded position under every tick
+.mb_labels = function(x){
+  ok = !is.na(x)
+  digits = 0
+  while(digits < 8 && anyDuplicated(formatC(x[ok], format = "f", digits = digits))) digits = digits + 1
+  out = rep(NA_character_, length(x))
+  out[ok] = formatC(x[ok], format = "f", digits = digits)
+  out
 }
 
 # Expression-change track for plot_cohort_CN_region(): one point per gene at its midpoint (Mb), the change in its
