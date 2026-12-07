@@ -2520,6 +2520,13 @@ make_prettyoncoplot <- function(
     if ("coverage" %in% names(mat_input)) at <- c(at, "coverage")
     overlay_at <- grep("^Overlay_", names(mat_input), value = TRUE)
     at_labels <- c(at, sub("^Overlay_", "", overlay_at))
+    # the "Silent" layer holds the include_noncoding classes: name it after them (synonymous mutations, non-coding
+    # mutations such as 3'UTR, or both)
+    if ("Silent" %in% at && !is.null(include_noncoding) && length(include_noncoding) > 0) {
+      nc_classes <- unique(unlist(include_noncoding))
+      at_labels[at_labels == "Silent"] <- if (all(nc_classes == "Silent")) "Silent" else
+        if (!"Silent" %in% nc_classes) "Non-coding" else "Silent/non-coding"
+    }
     at <- c(at, overlay_at)
 
     heatmap_legend_param <- list(
