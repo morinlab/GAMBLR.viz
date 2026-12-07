@@ -106,9 +106,10 @@ A ggplot object (panels combined with cowplot).
 }
 \description{
 A gene by entity heatmap of how often each gene of a pathway is
-hit, with genes grouped by module, each cell coloured by the gene's role in
-that entity (blue loss of function, red gain of function, grey unknown, as
-copy number losses and gains are coloured), its percentage written in it,
+hit, with genes grouped by module, each cell coloured by the gene's role
+(blue loss of function, red gain of function, grey unknown, as copy number
+losses and gains are coloured; a role known in any entity is used for the
+gene in every entity), its percentage written in it,
 and an outline where the entity is enriched against the others. A bar chart
 above gives the share of each entity's samples with a hit in any of the
 genes, and a panel on the right each gene's frequency in each entity with

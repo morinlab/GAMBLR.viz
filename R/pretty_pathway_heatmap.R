@@ -1,9 +1,10 @@
 #' @title Pathway heatmap across entities
 #'
 #' @description A gene by entity heatmap of how often each gene of a pathway is
-#' hit, with genes grouped by module, each cell coloured by the gene's role in
-#' that entity (blue loss of function, red gain of function, grey unknown, as
-#' copy number losses and gains are coloured), its percentage written in it,
+#' hit, with genes grouped by module, each cell coloured by the gene's role
+#' (blue loss of function, red gain of function, grey unknown, as copy number
+#' losses and gains are coloured; a role known in any entity is used for the
+#' gene in every entity), its percentage written in it,
 #' and an outline where the entity is enriched against the others. A bar chart
 #' above gives the share of each entity's samples with a hit in any of the
 #' genes, and a panel on the right each gene's frequency in each entity with
@@ -180,7 +181,17 @@ pretty_pathway_heatmap = function(hit_summary,
   d$group = factor(group_of(d$entity), levels = group_levels)
   d$x = factor(lab(d$entity), levels = x_levels)
   if(is.null(max_frequency)) max_frequency = max(c(d$frequency[d$counted], 0.01), na.rm = TRUE)
-  role = ifelse(startsWith(as.character(d$role), "lof"), "lof", ifelse(startsWith(as.character(d$role), "gof"), "gof", "unknown"))
+  # one role per gene: a role known in some entities wins over "unknown" in others (colour only; counting is untouched).
+  # Taken over every entity in hit_summary, so a gene's colour doesn't depend on which entities are drawn.
+  norm_role = function(x) ifelse(startsWith(as.character(x), "lof"), "lof", ifelse(startsWith(as.character(x), "gof"), "gof", "unknown"))
+  known = split(norm_role(gs$role), gs$gene)
+  gene_role = vapply(known, function(r){ k = setdiff(unique(r), "unknown"); if(length(k) == 1) k else "mixed" }, "")
+  gene_role[vapply(known, function(r) all(r == "unknown"), TRUE)] = "unknown"
+  if(any(gene_role == "mixed")){
+    message("Genes with conflicting known roles across entities, coloured by entity: ", paste(names(gene_role)[gene_role == "mixed"], collapse = ", "))
+  }
+  role = unname(gene_role[as.character(d$gene)])
+  role[is.na(role) | role == "mixed"] = norm_role(d$role)[is.na(role) | role == "mixed"]
   ramp = function(col) grDevices::colorRamp(c("#F7F7F7", col))
   ramps = list(lof = ramp(lof_colour), gof = ramp(gof_colour), unknown = ramp(unknown_colour))
   shade = pmin(1, d$frequency / max_frequency)
