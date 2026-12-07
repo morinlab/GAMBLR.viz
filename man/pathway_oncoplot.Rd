@@ -18,7 +18,7 @@ pathway_oncoplot(
   pathway_genes = NULL,
   split_by = NULL,
   show_modules = TRUE,
-  show_multi_hit = TRUE,
+  report_multi_hit = TRUE,
   title = NULL,
   ...
 )
@@ -66,10 +66,10 @@ counted copy number changes.}
 
 \item{show_modules}{Group the genes by module (default TRUE).}
 
-\item{show_multi_hit}{Add the observed and expected numbers of samples with
-two or more hit genes to the title (default TRUE).}
+\item{report_multi_hit}{Report the observed and expected numbers of
+samples with two or more hit genes as a message (default TRUE).}
 
-\item{title}{Optional title; the multi-hit summary is added below it.}
+\item{title}{Optional title.}
 
 \item{...}{Further arguments for \code{\link{prettyOncoplot}}; they override
 the ones set here.}
@@ -115,11 +115,12 @@ splice site and CNV layers), the only mode in which it draws copy number.
 Pooling entities can make genes look mutually exclusive only because they
 belong to different entities, so plot one entity at a time or split the
 columns (\code{split_by}). A sorted oncoplot looks mutually exclusive even
-for independent genes; with \code{show_multi_hit = TRUE} the title gives,
+for independent genes; with \code{report_multi_hit = TRUE} a message gives,
 per column group, the number of tumours with two or more of the pathway's
 genes hit, and the number expected if each gene were hit independently at
-its observed frequency in that group. Fewer than expected hints at mutual
-exclusivity, more at co-occurrence; it is a summary, not a test.
+its observed frequency in that group. This is a rough summary, not a test
+of mutual exclusivity: it ignores per-tumour mutation burden and copy-number
+passengers, among other things.
 }
 \examples{
 \dontrun{

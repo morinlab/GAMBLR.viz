@@ -33,11 +33,12 @@
 #' Pooling entities can make genes look mutually exclusive only because they
 #' belong to different entities, so plot one entity at a time or split the
 #' columns (\code{split_by}). A sorted oncoplot looks mutually exclusive even
-#' for independent genes; with \code{show_multi_hit = TRUE} the title gives,
+#' for independent genes; with \code{report_multi_hit = TRUE} a message gives,
 #' per column group, the number of tumours with two or more of the pathway's
 #' genes hit, and the number expected if each gene were hit independently at
-#' its observed frequency in that group. Fewer than expected hints at mutual
-#' exclusivity, more at co-occurrence; it is a summary, not a test.
+#' its observed frequency in that group. This is a rough summary, not a test
+#' of mutual exclusivity: it ignores per-tumour mutation burden and copy-number
+#' passengers, among other things.
 #'
 #' @param pathway Pathway name or slug, e.g. "NF-κB signalling" or
 #'   "nf-kb-signalling".
@@ -68,9 +69,9 @@
 #' @param split_by Optional metadata column to split the columns by (passed as
 #'   \code{splitColumnName}).
 #' @param show_modules Group the genes by module (default TRUE).
-#' @param show_multi_hit Add the observed and expected numbers of samples with
-#'   two or more hit genes to the title (default TRUE).
-#' @param title Optional title; the multi-hit summary is added below it.
+#' @param report_multi_hit Report the observed and expected numbers of
+#'   samples with two or more hit genes as a message (default TRUE).
+#' @param title Optional title.
 #' @param ... Further arguments for \code{\link{prettyOncoplot}}; they override
 #'   the ones set here.
 #'
@@ -112,7 +113,7 @@ pathway_oncoplot = function(pathway,
                             pathway_genes = NULL,
                             split_by = NULL,
                             show_modules = TRUE,
-                            show_multi_hit = TRUE,
+                            report_multi_hit = TRUE,
                             title = NULL,
                             ...){
   meta = as.data.frame(these_samples_metadata)
@@ -213,14 +214,13 @@ pathway_oncoplot = function(pathway,
   # same order as prettyOncoplot's column groups: factor levels, else sorted
   group_order = if(!is.null(split_by) && is.factor(meta[[split_by]])) intersect(levels(meta[[split_by]]), group) else sort(unique(group))
   multi = .pathway_multi_hit(counted, meta$sample_id, group, group_order)
-  if(show_multi_hit){
-    # e.g. "Tumours with 2 or more of these genes hit (expected if genes were hit independently)
+  if(report_multi_hit){
+    # e.g. "Tumours with 2 or more NF-kB genes hit, observed vs expected if hit independently:
     #       ABC 210 of 548 (expected 210); GCB 127 of 482 (expected 118)"
-    line = paste0("Tumours with 2 or more of these genes hit (expected if genes were hit independently)\n",
-                  paste(sprintf("%s%d of %d (expected %.0f)",
-                                ifelse(multi$group == "all", "", paste0(multi$group, " ")),
-                                multi$observed, multi$n, multi$expected), collapse = "; "))
-    title = if(is.null(title)) line else paste0(title, "\n", line)
+    message("Tumours with 2 or more ", pathway, " genes hit, observed vs expected if hit independently: ",
+            paste(sprintf("%s%d of %d (expected %.0f)",
+                          ifelse(multi$group == "all", "", paste0(multi$group, " ")),
+                          multi$observed, multi$n, multi$expected), collapse = "; "))
   }
 
   args = list(maf_df = maf, these_samples_metadata = meta, genes = drawn, keepGeneOrder = TRUE,
