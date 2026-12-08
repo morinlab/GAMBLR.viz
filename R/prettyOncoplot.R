@@ -725,13 +725,12 @@ prettyOncoplot <- function(maf_df, # nolint: object_name_linter.
     if (verbose) {
       print("Generating maf_df_noncoding")
     }
-    nc <- data.frame(t(data.frame(include_noncoding))) %>%
-      rownames_to_column("Hugo_Symbol") %>%
-      pivot_longer(-Hugo_Symbol) %>%
-      dplyr::select(
-        Hugo_Symbol,
-        Variant_Classification = value
-      )
+    # one row per gene x class; genes may list different numbers of classes
+    nc <- data.frame(
+      Hugo_Symbol = rep(names(include_noncoding), lengths(include_noncoding)),
+      Variant_Classification = as.character(unlist(include_noncoding,
+                                                   use.names = FALSE))
+    )
     maf_df_noncoding <- inner_join(maf_df, nc)
     if (verbose) {
       print(nc)
