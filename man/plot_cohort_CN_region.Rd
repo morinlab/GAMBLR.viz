@@ -265,7 +265,9 @@ frequency track. Default 0.8.}
 `lower`, `upper` and `q` (column names; defaults "difference",
 "ci_lower", "ci_upper", "q_value"), `max_q` (default 0.05), `reference`
 (the dashed line; default log2(1.5) for gains, -1 for losses, NA for
-none), `n_labels` (default 5) and `label` (the y axis title).}
+none), `n_labels` (default 5), `genes` (genes to label instead of the
+`n_labels` largest changes, e.g. those listed in a table beside the plot)
+and `label` (the y axis title).}
 
 \item{tiling_label}{Y-axis label of the tiling plot. Default NULL: chosen
 from the event types present, e.g. "deletion and LOH events" (losses with

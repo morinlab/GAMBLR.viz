@@ -1540,9 +1540,11 @@ plot_region_genes = function(region = NULL, chrom = NULL, start = NULL, end = NU
   d$y = d[[a$value]]
   has_ci = all(c(a$lower, a$upper) %in% colnames(d))
   d$sig = if(a$q %in% colnames(d)) !is.na(d[[a$q]]) & d[[a$q]] < a$max_q else TRUE
-  # labelled: the largest changes in the event's direction among significant genes
+  # labelled: the genes asked for (a$genes, e.g. those listed in a table beside the plot), otherwise the largest
+  # changes in the event's direction among significant genes
   ord = order(if(direction == "gain") -d$y else d$y)
-  lab = utils::head(d[ord, , drop = FALSE][d$sig[ord], , drop = FALSE], a$n_labels)
+  lab = if(length(a$genes)) d[d$gene %in% a$genes, , drop = FALSE] else
+    utils::head(d[ord, , drop = FALSE][d$sig[ord], , drop = FALSE], a$n_labels)
   p = ggplot(d, aes(x = .data$x, y = .data$y)) +
     geom_hline(yintercept = 0, colour = "grey75", linewidth = 0.3) +
     (if(!is.null(a$reference) && !is.na(a$reference))
