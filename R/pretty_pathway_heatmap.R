@@ -213,7 +213,9 @@ pretty_pathway_heatmap = function(hit_summary,
   d$label = ifelse(!(d$counted | show_uncounted) | d$nothing_qualifies, "",
                    ifelse(pct > 0 & pct < 1, "<1", sprintf("%.0f", pct)))
   d$text_colour = ifelse(d$counted & shade > 0.55, "white", ifelse(d$counted, "grey20", "grey45"))
-  d$enriched = !is.null(q_threshold) & d$counted & !is.na(d$q_value) & d$q_value < q_threshold &
+  # q_threshold = NULL: no outlines (comparing with NULL would give a zero-length vector)
+  d$enriched = if(is.null(q_threshold)) rep(FALSE, nrow(d)) else
+    d$counted & !is.na(d$q_value) & d$q_value < q_threshold &
     !is.na(d$odds_ratio %||% NA) & (d$odds_ratio %||% Inf) > 1
 
   heat = ggplot(d, aes(x = x, y = gene)) +
