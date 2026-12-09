@@ -10,6 +10,7 @@ pretty_pathway_heatmap(
   entity_order = NULL,
   entity_groups = NULL,
   entity_labels = NULL,
+  compared_label = "entities",
   q_threshold = 0.05,
   max_frequency = NULL,
   show_any = TRUE,
@@ -49,6 +50,10 @@ by sample count, largest first.}
 drawn in separated blocks with the group as a heading.}
 
 \item{entity_labels}{Optional named vector renaming entities on the axis.}
+
+\item{compared_label}{What each column is compared with, in the legend:
+"entities" (default), or e.g. "LymphGen classes" when the columns are
+subgroups (\code{GAMBLR.utils::summarize_hit_rules(groups = )}).}
 
 \item{q_threshold}{Cells with a q-value below this are outlined. Default
 0.05; NULL for no outlines.}

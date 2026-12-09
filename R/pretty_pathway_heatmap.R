@@ -37,6 +37,9 @@
 #'   \code{c(DLBCL = "Large B-cell", FL = "Follicular")}); entities are then
 #'   drawn in separated blocks with the group as a heading.
 #' @param entity_labels Optional named vector renaming entities on the axis.
+#' @param compared_label What each column is compared with, in the legend:
+#'   "entities" (default), or e.g. "LymphGen classes" when the columns are
+#'   subgroups (\code{GAMBLR.utils::summarize_hit_rules(groups = )}).
 #' @param q_threshold Cells with a q-value below this are outlined. Default
 #'   0.05; NULL for no outlines.
 #' @param max_frequency The frequency at which cell colours are darkest.
@@ -96,6 +99,7 @@ pretty_pathway_heatmap = function(hit_summary,
                                   entity_order = NULL,
                                   entity_groups = NULL,
                                   entity_labels = NULL,
+                                  compared_label = "entities",
                                   q_threshold = 0.05,
                                   max_frequency = NULL,
                                   show_any = TRUE,
@@ -267,7 +271,7 @@ pretty_pathway_heatmap = function(hit_summary,
   legend = .pathway_heatmap_legend(lof_colour, gof_colour, unknown_colour, max_frequency, q_threshold,
                                    if(any(d$nothing_qualifies)) nothing_colour else NULL,
                                    if(any(show_uncounted)) uncounted_colour else NULL, length(ashm_set) > 0,
-                                   any(!d$counted))
+                                   any(!d$counted), compared_label)
   panels = list(heat, legend)
   n_keys = !is.null(q_threshold) + any(!d$counted) + any(d$nothing_qualifies) + (length(ashm_set) > 0)
   heights = c(max(2, 0.32 * length(gene_df$gene) + 0.25 * length(unique(gene_df$module))), 0.55 + 0.4 * max(0, n_keys - 2))
@@ -334,7 +338,7 @@ pretty_pathway_heatmap = function(hit_summary,
 # Legend for pretty_pathway_heatmap: a gradient strip per role, plus the outline and not-counted keys
 .pathway_heatmap_legend = function(lof_colour, gof_colour, unknown_colour, max_frequency, q_threshold,
                                   nothing_colour = NULL, uncounted_colour = NULL, ashm = FALSE,
-                                  not_counted = TRUE){
+                                  not_counted = TRUE, compared_label = "entities"){
   steps = seq(0, 1, length.out = 12)
   cols = c(lof_colour, gof_colour, unknown_colour)
   names = c("Loss of function", "Gain of function", "Role unknown")
@@ -348,7 +352,7 @@ pretty_pathway_heatmap = function(hit_summary,
   key_x = 22
   keys = data.frame(fill = character(0), colour = character(0), linetype = character(0), label = character(0))
   if(!is.null(q_threshold)) keys = rbind(keys, data.frame(fill = NA, colour = "black", linetype = "solid",
-                                                          label = paste0("enriched vs. the other entities (q < ", q_threshold, ")")))
+                                                          label = paste0("enriched vs. the other ", compared_label, " (q < ", q_threshold, ")")))
   if(not_counted) keys = rbind(keys, data.frame(fill = uncounted_colour %||% "white", colour = "grey55",
                                                 linetype = "dotted",
                                                 label = if(is.null(uncounted_colour)) "not counted in this entity" else
