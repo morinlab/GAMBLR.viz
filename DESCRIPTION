@@ -69,6 +69,8 @@ Imports:
     wordcloud2
 Suggests:
     ggalluvial,
+    ggforce,
+    igraph,
     GAMBLR.results (>= 1.3),
     GAMBLR.open (>= 1.1),
     quarto
