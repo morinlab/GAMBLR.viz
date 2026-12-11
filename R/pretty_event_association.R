@@ -33,6 +33,19 @@
 #' remaining structure. This summarises pairwise statistics: groups it
 #' suggests are hypotheses to test at the sample level.
 #'
+#' \strong{"focal"}: one event's associations on their own, as a forest plot
+#' with a row per partner event: the log odds ratio with its confidence
+#' interval, ordered by effect size, co-occurring partners to the right of the
+#' zero line and mutually exclusive ones to the left. This is the per-gene
+#' view: pair the table with `focus_events` in
+#' [GAMBLR.utils::pairwise_event_association], whose `q_focus` column (the
+#' correction within that event's own pairs) is used when present. Give
+#' `compare_to` a second table for the same pairs, e.g. the burden- or
+#' covariate-adjusted run, and its odds ratios are drawn as open squares
+#' beside the filled ones, so an association that an adjustment explains away
+#' is visible as a point pulled towards the line. `facet_by` names a column to
+#' panel on, e.g. an entity column added by the caller when combining runs.
+#'
 #' \strong{"volcano"}: log odds ratio against -log10 q for every tested pair,
 #' with the most significant pairs labelled.
 #'
@@ -46,10 +59,20 @@
 #' that limit.
 #'
 #' @param assoc Output of [GAMBLR.utils::pairwise_event_association].
-#' @param style "matrix" (default), "volcano" or "compare".
+#' @param style "matrix" (default), "focal", "volcano" or "compare".
 #' @param compare_to For `style = "compare"`, a second
 #' [GAMBLR.utils::pairwise_event_association] table for the same events,
-#' plotted on the x axis.
+#' plotted on the x axis. For `style = "focal"`, a second table whose odds
+#' ratios are drawn as open squares, e.g. an adjusted run of the same pairs.
+#' @param focus For `style = "focal"`, the event whose associations are
+#' shown. Default: the table's `focus` column, when
+#' [GAMBLR.utils::pairwise_event_association] was given `focus_events`.
+#' Several events are drawn as panels.
+#' @param facet_by For `style = "focal"`, a column of `assoc` to panel on
+#' (e.g. an entity column the caller added before combining runs). Panels
+#' share one row order.
+#' @param show_counts For `style = "focal"`, label each row with the number of
+#' samples with both events out of those with the partner event. Default TRUE.
 #' @param q_threshold q value below which a pair is significant. Default 0.05.
 #' @param max_log_odds_ratio Limit of the log odds ratio scale. Default 3.
 #' @param events Optional character vector of events to show (matrix style).
@@ -118,6 +141,9 @@
 pretty_event_association = function(assoc,
                                      style = "matrix",
                                      compare_to = NULL,
+                                     focus = NULL,
+                                     facet_by = NULL,
+                                     show_counts = TRUE,
                                      q_threshold = 0.05,
                                      max_log_odds_ratio = 3,
                                      max_neg_log_q = 10,
@@ -134,8 +160,8 @@ pretty_event_association = function(assoc,
                                      label_top = 10,
                                      axis_labels = c("log odds ratio (compare_to)",
                                                      "log odds ratio (assoc)")){
-  if(!style %in% c("matrix", "volcano", "compare")){
-    stop("style must be \"matrix\", \"volcano\" or \"compare\"")
+  if(!style %in% c("matrix", "focal", "volcano", "compare")){
+    stop("style must be \"matrix\", \"focal\", \"volcano\" or \"compare\"")
   }
   .check_assoc_table = function(x, arg){
     required = c("event_a", "event_b", "log_odds_ratio", "q_value")
@@ -154,6 +180,148 @@ pretty_event_association = function(assoc,
   assoc_colours = c("co-occurring" = "#C0392B",
                     "mutually exclusive" = "#2471A3",
                     "not significant" = "grey70")
+
+  if(style == "focal"){
+    # the focus event of each row, and its partner: from the table when
+    # pairwise_event_association was given focus_events, else from `focus`
+    to_focal = function(x, arg){
+      if(!all(c("focus", "partner") %in% colnames(x))){
+        if(is.null(focus)){
+          stop("style = \"focal\" needs `focus`, or a table from ",
+               "GAMBLR.utils::pairwise_event_association(focus_events = ...)")
+        }
+        touches = x$event_a %in% focus | x$event_b %in% focus
+        if(!any(touches)){
+          stop(arg, " has no pairs involving ", paste(focus, collapse = ", "))
+        }
+        x = x[touches, , drop = FALSE]
+        x$focus = ifelse(x$event_a %in% focus, x$event_a, x$event_b)
+        x$partner = ifelse(x$event_a %in% focus, x$event_b, x$event_a)
+      }
+      if(!is.null(focus)){
+        x = x[x$focus %in% focus, , drop = FALSE]
+      }
+      # a pair of two focus events would be drawn in both panels; keep it in
+      # the one it is named for
+      x[x$partner != x$focus, , drop = FALSE]
+    }
+    df = to_focal(assoc, "assoc")
+    if(!is.null(facet_by) && !facet_by %in% colnames(df)){
+      stop("facet_by is not a column of assoc: ", facet_by)
+    }
+    q = if("q_focus" %in% colnames(df)) df$q_focus else df$q_value
+    df$significant = !is.na(q) & q < q_threshold
+    df$group = dplyr::case_when(!df$significant ~ "not significant",
+                                df$log_odds_ratio > 0 ~ "co-occurring",
+                                TRUE ~ "mutually exclusive")
+    df$x = cap(df$log_odds_ratio)
+    df$capped = is.finite(df$log_odds_ratio) &
+      abs(df$log_odds_ratio) > max_log_odds_ratio |
+      !is.finite(df$log_odds_ratio)
+    has_ci = all(c("conf_low", "conf_high") %in% colnames(df))
+    if(has_ci){
+      df$xmin = cap(log(df$conf_low))
+      df$xmax = cap(log(df$conf_high))
+      # an interval running past the scale gets an arrowhead at the limit, so a
+      # bar ending at the panel edge isn't read as the interval's real end
+      df$ci_past_hi = !is.na(df$conf_high) &
+        (!is.finite(log(df$conf_high)) | log(df$conf_high) > max_log_odds_ratio)
+      df$ci_past_lo = !is.na(df$conf_low) &
+        (!is.finite(log(df$conf_low)) | log(df$conf_low) < -max_log_odds_ratio)
+    }else{
+      message("assoc has no conf_low and conf_high columns, so no intervals ",
+              "are drawn; they come from a newer GAMBLR.utils")
+    }
+    panel = function(x) if(is.null(facet_by)) rep("", nrow(x)) else
+      as.character(x[[facet_by]])
+    df$.panel = panel(df)
+    keep = if(drop_insignificant_events){
+      significant_partners = unique(df$partner[df$significant])
+      df$partner %in% significant_partners
+    }else rep(TRUE, nrow(df))
+    df = df[keep, , drop = FALSE]
+    if(nrow(df) == 0){
+      stop("no partner events are significant at q_threshold = ", q_threshold)
+    }
+    # one row order for every panel, by mean effect size
+    strength = tapply(df$x, df$partner, function(v) mean(v, na.rm = TRUE))
+    df$partner = factor(df$partner, names(sort(strength)))
+    second = NULL
+    if(!is.null(compare_to)){
+      second = to_focal(.check_assoc_table(compare_to, "compare_to"),
+                        "compare_to")
+      second$.panel = panel(second)
+      second = second[second$partner %in% levels(df$partner), , drop = FALSE]
+      second$partner = factor(second$partner, levels(df$partner))
+      second$x = cap(second$log_odds_ratio)
+    }
+    p = ggplot(df, aes(x = x, y = partner)) +
+      geom_vline(xintercept = 0, colour = "grey55")
+    if(has_ci){
+      p = p + geom_linerange(aes(xmin = xmin, xmax = xmax, colour = group),
+                             linewidth = 0.45, na.rm = TRUE)
+      nudge = max_log_odds_ratio / 50
+      arrowhead = grid::arrow(length = grid::unit(0.05, "inches"), type = "open")
+      past_hi = df[df$ci_past_hi, , drop = FALSE]
+      if(nrow(past_hi) > 0){
+        p = p + geom_segment(data = past_hi,
+                             aes(x = xmax - nudge, xend = xmax, y = partner,
+                                 yend = partner, colour = group),
+                             linewidth = 0.45, arrow = arrowhead, na.rm = TRUE, show.legend = FALSE)
+      }
+      past_lo = df[df$ci_past_lo, , drop = FALSE]
+      if(nrow(past_lo) > 0){
+        p = p + geom_segment(data = past_lo,
+                             aes(x = xmin + nudge, xend = xmin, y = partner,
+                                 yend = partner, colour = group),
+                             linewidth = 0.45, arrow = arrowhead, na.rm = TRUE, show.legend = FALSE)
+      }
+    }
+    p = p +
+      geom_point(aes(colour = group, fill = group, shape = capped),
+                 size = 2.6, stroke = 0.4) +
+      scale_shape_manual(values = c(`FALSE` = 22, `TRUE` = 23),
+                         labels = c(`FALSE` = "within scale",
+                                    `TRUE` = paste0("beyond +/-",
+                                                    max_log_odds_ratio,
+                                                    " (drawn at the limit)")),
+                         name = NULL)
+    if(!is.null(second)){
+      p = p + geom_point(data = second, aes(x = x, y = partner), shape = 22,
+                         size = 2.2, fill = NA, colour = "grey25",
+                         stroke = 0.5, na.rm = TRUE)
+    }
+    if(show_counts && all(c("n_both", "n_b_only", "n_a_only") %in% colnames(df))){
+      with_partner = df$n_both + ifelse(df$event_a == as.character(df$focus),
+                                        df$n_b_only, df$n_a_only)
+      counts = df
+      counts$label = paste0(df$n_both, "/", with_partner)
+      p = p + geom_text(data = counts,
+                        aes(x = max_log_odds_ratio, label = label),
+                        size = font_size / ggplot2::.pt, colour = "grey25",
+                        hjust = 1, vjust = -0.9, na.rm = TRUE)
+    }
+    facets = unique(c(if(length(unique(df$focus)) > 1) "focus",
+                      if(!is.null(facet_by)) ".panel"))
+    if(length(facets) > 0){
+      p = p + facet_wrap(stats::as.formula(paste("~",
+                                                 paste(facets, collapse = " + "))),
+                         nrow = 1)
+    }
+    p = p +
+      scale_colour_manual(values = assoc_colours, name = NULL) +
+      scale_fill_manual(values = assoc_colours, name = NULL) +
+      scale_x_continuous(limits = c(-max_log_odds_ratio, max_log_odds_ratio)) +
+      # colour and fill carry the same labels, so ggplot merges their keys;
+      # only one of them may set override.aes
+      guides(colour = guide_legend(override.aes = list(shape = 22, size = 2.6)),
+             fill = guide_legend()) +
+      labs(x = "log odds ratio", y = NULL) +
+      theme_classic() +
+      theme(panel.grid.major.y = element_line(colour = "grey93"),
+            legend.position = "bottom")
+    return(p)
+  }
 
   if(style == "volcano"){
     df = assoc %>%
