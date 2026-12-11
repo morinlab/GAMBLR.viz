@@ -33,8 +33,12 @@ differs). E.g. the rows of the reference database's \code{pathways} table
 for one pathway, ordered by \code{position}.}
 
 \item{edges}{Data frame of the curated interactions with columns
-\code{source}, \code{target}, \code{effect} (activates, inhibits or binds)
-and \code{mechanism}.}
+\code{source}, \code{target}, \code{effect} and \code{mechanism}. The
+effects drawn are \code{activates} (filled arrowhead), \code{inhibits}
+(dashed line with a T-bar), \code{binds} (plain line) and
+\code{required for} (open arrowhead, for a step the target needs rather
+than a signal that switches it on, e.g. ERAP1 trimming a peptide for
+HLA-A). Any other value is laid out but not drawn.}
 
 \item{entities}{Entities to draw. One entity gives the single-entity cards;
 several give a bar per entity on each card. Default: every entity in

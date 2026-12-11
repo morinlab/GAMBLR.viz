@@ -39,8 +39,12 @@
 #'   differs). E.g. the rows of the reference database's \code{pathways} table
 #'   for one pathway, ordered by \code{position}.
 #' @param edges Data frame of the curated interactions with columns
-#'   \code{source}, \code{target}, \code{effect} (activates, inhibits or binds)
-#'   and \code{mechanism}.
+#'   \code{source}, \code{target}, \code{effect} and \code{mechanism}. The
+#'   effects drawn are \code{activates} (filled arrowhead), \code{inhibits}
+#'   (dashed line with a T-bar), \code{binds} (plain line) and
+#'   \code{required for} (open arrowhead, for a step the target needs rather
+#'   than a signal that switches it on, e.g. ERAP1 trimming a peptide for
+#'   HLA-A). Any other value is laid out but not drawn.
 #' @param entities Entities to draw. One entity gives the single-entity cards;
 #'   several give a bar per entity on each card. Default: every entity in
 #'   \code{hit_summary}.
@@ -172,6 +176,8 @@ pathway_card_map = function(hit_summary,
               arrow = arrow(type = "closed", length = unit(1.3, "mm"), angle = 25)) +
     geom_path(data = dplyr::filter(ep$path, effect == "inhibits"), aes(px, py, group = id), colour = ecol, linewidth = .35, linetype = "22") +
     geom_path(data = dplyr::filter(ep$path, effect == "binds"), aes(px, py, group = id), colour = ecol, linewidth = .35) +
+    geom_path(data = dplyr::filter(ep$path, effect == "required for"), aes(px, py, group = id), colour = ecol, linewidth = .35,
+              arrow = arrow(type = "open", length = unit(1.6, "mm"), angle = 25)) +
     geom_segment(data = ep$tbar, aes(x = x, xend = xend, y = y, yend = yend), colour = ecol, linewidth = .45)
   g = .pcm_add_cards(g, cl, geo, single)
   xmin = min(V$x - V$w/2, ep$path$px); xmax = max(V$x + V$w/2, ep$path$px)
@@ -180,7 +186,8 @@ pathway_card_map = function(hit_summary,
   if(legend){
     lg = .pcm_legend(g, ents, hit_summary, xmin, ymin - .55, geo, single = single, scale_max = scale_max,
                      has_hollow = any(!cells$counted), has_enriched = single && any(cells$enriched),
-                     has_binds = any(lay$E$effect == "binds"), has_back = any(lay$E$back), has_groups = any(V$is_group))
+                     has_binds = any(lay$E$effect == "binds"), has_required = any(lay$E$effect == "required for"),
+                     has_back = any(lay$E$back), has_groups = any(V$is_group))
     g = lg$g; kw = lg$right; kbottom = lg$bottom
   }
   if(is.null(title)){
@@ -246,7 +253,8 @@ pathway_card_map = function(hit_summary,
   m = nodes %>% dplyr::filter(gene %in% members); mod = m$module[1]
   if(all(m$whole_module)) return(mod)
   e = edges %>% dplyr::filter(target == members[1])
-  if(nrow(e)) sprintf("%s: %s by %s (%s)", mod, past[e$effect[1]], e$source[1], e$mechanism[1])
+  if(nrow(e) && e$effect[1] == "required for") sprintf("%s: requires %s (%s)", mod, e$source[1], e$mechanism[1])
+  else if(nrow(e)) sprintf("%s: %s by %s (%s)", mod, past[e$effect[1]], e$source[1], e$mechanism[1])
   else { e = edges %>% dplyr::filter(source == members[1]); sprintf("%s: %s %s", mod, e$effect[1], e$target[1]) }
 }
 
@@ -524,7 +532,7 @@ pathway_card_map = function(hit_summary,
 
 # legend below the map: rows for the bars, card outlines and edges (and entity colours, several entities)
 .pcm_legend = function(g, ents, hit_summary, x0, y0, geo, single, scale_max, has_hollow, has_enriched,
-                       has_binds, has_back, has_groups){
+                       has_binds, has_required, has_back, has_groups){
   pt = function(x) x/ggplot2::.pt
   tw = function(s) nchar(s) * .1
   dy = .36; sw = .16; ecol = geo$ecol
@@ -581,6 +589,10 @@ pathway_card_map = function(hit_summary,
     annotate("segment", x = x + .45, xend = x + .45, y = y - .08, yend = y + .08, colour = ecol, linewidth = .45) + txt(x + .55, y, "inhibits")
   x = x + .55 + tw("inhibits") + .3
   if(has_binds){ g = g + annotate("segment", x = x, xend = x + .45, y = y, yend = y, colour = ecol, linewidth = .35) + txt(x + .55, y, "binds"); x = x + .55 + tw("binds") + .3 }
+  if(has_required){ lab = "required for"
+    g = g + annotate("segment", x = x, xend = x + .45, y = y, yend = y, colour = ecol, linewidth = .35,
+                     arrow = arrow(type = "open", length = unit(1.6, "mm"), angle = 25)) + txt(x + .55, y, lab)
+    x = x + .55 + tw(lab) + .3 }
   if(has_back){ lab = "feedback (routed outside)"
     g = g + annotate("path", x = x + c(0, 0, .45, .45), y = y + c(-.1, .08, .08, -.1), colour = ecol, linewidth = .35) + txt(x + .55, y, lab)
     x = x + .55 + tw(lab) + .3 }
