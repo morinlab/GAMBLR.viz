@@ -1003,7 +1003,15 @@ prettyOncoplot <- function(maf_df, # nolint: object_name_linter.
     message("Defaulting to show pathology")
     metadataColumns <- c("pathology") # nolint: object_name_linter.
   }
-  if (!missing(numericMetadataColumns)) {
+  # An explicit NULL (or an empty vector) means "no numeric columns", the same
+  # as not supplying the argument at all. missing() can't express that, and it
+  # stops being TRUE once the variable is assigned to, so track it separately.
+  has_numeric <- !missing(numericMetadataColumns) &&
+    length(numericMetadataColumns) > 0
+  if (!has_numeric) {
+    numericMetadataColumns <- character(0) # nolint: object_name_linter.
+  }
+  if (has_numeric) {
     message("Regular and numeric metadata will be plotted as numeric")
     metadataColumns <- metadataColumns[!metadataColumns %in%
       numericMetadataColumns]
@@ -1674,16 +1682,13 @@ prettyOncoplot <- function(maf_df, # nolint: object_name_linter.
     print(length(patients_kept))
   }
   if (length(expressionColumns)) {
-    if (missing(numericMetadataColumns)) {
-      numericMetadataColumns <- expressionColumns # nolint: object_name_linter.
-    } else {
-      numericMetadataColumns <- c( # nolint: object_name_linter.
-        numericMetadataColumns,
-        expressionColumns
-      )
-    }
+    numericMetadataColumns <- c( # nolint: object_name_linter.
+      numericMetadataColumns,
+      expressionColumns
+    )
+    has_numeric <- TRUE
   }
-  if (!missing(numericMetadataColumns)) {
+  if (has_numeric) {
     metadata_df <- dplyr::filter(these_samples_metadata, sample_id %in%
       patients_kept) %>%
       # a sample can legitimately have more than one row here (e.g. both a
@@ -1794,7 +1799,7 @@ prettyOncoplot <- function(maf_df, # nolint: object_name_linter.
     if (annotation %in% c("HotSpot", "hot_spot")) {
       next
     }
-    if (!missing(numericMetadataColumns)) {
+    if (has_numeric) {
       if (annotation %in% numericMetadataColumns) {
         next
       }
@@ -2296,7 +2301,7 @@ prettyOncoplot <- function(maf_df, # nolint: object_name_linter.
     mutate_if(is.factor, as.character) %>%
     replace(is.na(.), "NA")
   for (column in colnames(metadata_df)) {
-    if (missing(numericMetadataColumns)) {
+    if (!has_numeric) {
       remaining <- unique(metadata_df[column]) %>%
         pull()
       colours[[column]] <- (colours[column] %>%
