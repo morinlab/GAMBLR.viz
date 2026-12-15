@@ -34,7 +34,7 @@ prettyChromoplot(
 
 \item{scores_df}{Optional. Instead of specifying scores_path pass a pre-loaded scores file as a data frame using scores_df. This also accepts the bundled peak scores from `GAMBLR.data::get_gistic_scores()`, e.g. `get_gistic_scores("FL")`, which needs no GISTIC output directory.}
 
-\item{labels_bed}{Optional. A bed_data object specifying the regions to apply labels.}
+\item{labels_bed}{Optional. A bed_data object specifying the regions to apply labels. An optional `direction` column restricts each label to one side of the plot: give "gain"/"amp"/"amplification" to label a region only where it is amplified, or "loss"/"del"/"deletion" only where it is deleted (case is ignored, and `NA` leaves that row unrestricted). Without the column a region is labelled on whichever side the scores file reaches first, which puts a curated deletion on the amplification side wherever both directions are significant.}
 
 \item{genome_build}{Defines the chr prefix and the coordinates of the default genes to label if `genes_to_label` is not provided.
 Automatically set if labels_bed is provided}

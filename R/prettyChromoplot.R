@@ -8,7 +8,7 @@
 #'
 #' @param scores_path Output file scores.gistic from the run of GISTIC2.0
 #' @param scores_df Optional. Instead of specifying scores_path pass a pre-loaded scores file as a data frame using scores_df. This also accepts the bundled peak scores from `GAMBLR.data::get_gistic_scores()`, e.g. `get_gistic_scores("FL")`, which needs no GISTIC output directory.
-#' @param labels_bed Optional. A bed_data object specifying the regions to apply labels.
+#' @param labels_bed Optional. A bed_data object specifying the regions to apply labels. An optional `direction` column restricts each label to one side of the plot: give "gain"/"amp"/"amplification" to label a region only where it is amplified, or "loss"/"del"/"deletion" only where it is deleted (case is ignored, and `NA` leaves that row unrestricted). Without the column a region is labelled on whichever side the scores file reaches first, which puts a curated deletion on the amplification side wherever both directions are significant.
 #' @param genome_build Defines the chr prefix and the coordinates of the default genes to label if `genes_to_label` is not provided.
 #' Automatically set if labels_bed is provided
 #' @param cutoff Optional. Used to determine which regions to color as aberrant. Must be float in the range between 0 and 1. The higher the number, the less regions will be considered as aberrant. The default is 0.5.
@@ -197,6 +197,22 @@ prettyChromoplot <- function(scores_path,
       dplyr::filter(!grepl("X", chrom)) %>%
       dplyr::mutate(across(c(start, end), as.integer)) %>%
       strip_genomic_classes()
+    # an optional direction column pins a label to one side. Normalise the
+    # spellings people actually use to the scores file's own Amp/Del, so the
+    # comparison below is a plain string match.
+    if ("direction" %in% names(genes_to_label)) {
+      d <- tolower(trimws(as.character(genes_to_label$direction)))
+      norm <- ifelse(d %in% c("gain", "amp", "amplification"), "Amp",
+              ifelse(d %in% c("loss", "del", "deletion"), "Del",
+              ifelse(is.na(d), NA_character_, NA_character_)))
+      bad <- unique(d[!is.na(d) & is.na(norm)])
+      if (length(bad)) {
+        stop("labels_bed$direction must be one of gain/amp/amplification or ",
+             "loss/del/deletion (or NA). Unrecognised: ",
+             paste(bad, collapse = ", "))
+      }
+      genes_to_label$direction <- norm
+    }
   }
   # if no file is provided, annotate with oncogenes in GAMBLR package
   if (genome_build == "grch37") {
@@ -231,6 +247,14 @@ prettyChromoplot <- function(scores_path,
     print(genes_to_label)
   }
   
+  # a label carrying a direction belongs only on that side. This runs before
+  # the de-duplication below, so a region significant in both directions keeps
+  # its label on the curated side instead of on whichever row came first.
+  if ("direction" %in% names(scores)) {
+    scores <- dplyr::mutate(scores,
+      name = ifelse(!is.na(name) & !is.na(direction) & direction != Type,
+                    NA, name))
+  }
   scores <- scores %>%
     # if gene to annotate is provided, but it is in region with no CNV, do not label it
     dplyr::mutate(name = ifelse(!is.na(name) & fill == "neutral", NA, name)) %>%
