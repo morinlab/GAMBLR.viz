@@ -11,21 +11,28 @@ prettyChromoplot(
   default_gene_set = "oncogenes",
   genome_build,
   cutoff = 0.5,
-  adjust_amps = 0.5,
-  adjust_dels = 2.75,
+  ideogram = c("bands", "plain", "coloured"),
+  ideogram_height = 0.06,
+  label_offset = 0.04,
+  label_room = 0.3,
   label_size = 3,
+  max_overlaps = 10,
+  arrow_head = c("none", "open", "closed"),
+  segment_colour = "grey35",
   force_pull = 0,
-  segment.curvature = 0.25,
+  segment.curvature = 0,
   segment.ncp = 4,
   segment.angle = 25,
   hide_neutral = FALSE,
+  adjust_amps = NULL,
+  adjust_dels = NULL,
   verbose = FALSE
 )
 }
 \arguments{
 \item{scores_path}{Output file scores.gistic from the run of GISTIC2.0}
 
-\item{scores_df}{Optional. Instead of specifying scores_path pass a pre-loaded scores file as a data frame using scores_df}
+\item{scores_df}{Optional. Instead of specifying scores_path pass a pre-loaded scores file as a data frame using scores_df. This also accepts the bundled peak scores from `GAMBLR.data::get_gistic_scores()`, e.g. `get_gistic_scores("FL")`, which needs no GISTIC output directory.}
 
 \item{labels_bed}{Optional. A bed_data object specifying the regions to apply labels.}
 
@@ -34,21 +41,33 @@ Automatically set if labels_bed is provided}
 
 \item{cutoff}{Optional. Used to determine which regions to color as aberrant. Must be float in the range between 0 and 1. The higher the number, the less regions will be considered as aberrant. The default is 0.5.}
 
-\item{adjust_amps}{Optional. The value of G-score for highest amplification peak will be multiplied by this value to determine how far up the gene label will be displayed. Default 0.5.}
+\item{ideogram}{Optional. How to draw the chromosome at y = 0: "bands" (default) for a Giemsa-banded ideogram with a pinched centromere, taken from the cytoband table's stain column; "plain" for one uniform grey bar per chromosome; "coloured" for one colour per chromosome from `get_gambl_colours("chromosome")`.}
 
-\item{adjust_dels}{Optional. The value of G-score for highest deletion peak will be multiplied by this value to determine how far down the gene label will be displayed. Default 2.75.}
+\item{ideogram_height}{Optional. Total height of the ideogram as a fraction of the G-score range, so it keeps its proportions whatever the scores look like. Default 0.06.}
+
+\item{label_offset}{Optional. Where the row of labels sits, as a fraction of the G-score range beyond the highest amplification and lowest deletion. Every label in a row shares one y, so leader lines are short and comparable. Default 0.04.}
+
+\item{label_room}{Optional. Vertical room a 20-character label needs, as a fraction of the G-score range. Each side of the plot is padded from its own longest label, so a long deletion label doesn't squash the amplification side. Raise it if labels are clipped. Default 0.3.}
 
 \item{label_size}{Optional. The font size for the gene label to be displayed. Default 3.}
 
+\item{max_overlaps}{Optional. Passed to ggrepel as `max.overlaps`. Default 10 (ggrepel's own), which thins a crowded set and warns about what it dropped. Set it to Inf to draw every label you asked for, accepting that a dense region such as the chr6 MHC can become unreadable.}
+
+\item{arrow_head}{Optional. Arrowhead on the leader line: "none" (default), "open" or "closed". Arrowheads are drawn tangent to the leader, so they only point sensibly when `segment.curvature` is 0.}
+
+\item{segment_colour}{Optional. Colour of the leader lines. Default "grey35".}
+
 \item{force_pull}{Optional. How strong the gene name label will be pulled towards a data point. Default 0 (no pulling).}
 
-\item{segment.curvature}{Optional. Indicates whether arrow to the data point should be curved. Accepts numeric value, where negative is for left-hand and positive for right-hand curves, and 0 for straight lines. Default 0.25.}
+\item{segment.curvature}{Optional. Indicates whether the leader to the data point should be curved. Accepts numeric value, where negative is for left-hand and positive for right-hand curves, and 0 for straight lines. Default 0 (straight).}
 
-\item{segment.ncp}{Optional. Indicates number of control points to make a smoother curve. Higher value allows for more flexibility for the curve. Default 4.}
+\item{segment.ncp}{Optional. Indicates number of control points to make a smoother curve. Higher value allows for more flexibility for the curve. Only used when `segment.curvature` is not 0. Default 4.}
 
-\item{segment.angle}{Optional. Numeric value in the range 0-180, where less than 90 skews control points of the arrow from label to data point toward the start point. Default 25.}
+\item{segment.angle}{Optional. Numeric value in the range 0-180, where less than 90 skews control points of the leader from label to data point toward the start point. Only used when `segment.curvature` is not 0. Default 25.}
 
 \item{hide_neutral}{Optional. Set to TRUE to hide all neutral (insignificant) regions instead of plotting them in grey}
+
+\item{adjust_amps, adjust_dels}{Deprecated and ignored. Labels are now placed on a shared row set by `label_offset` instead of being nudged by a multiple of the most extreme G-score.}
 }
 \value{
 plot
@@ -111,9 +130,14 @@ prettyChromoplot(scores_path = gistic_scores,
 prettyChromoplot(scores_path=gistic_scores,
                    cutoff = 0.9,
                    label_size=2,
-                   adjust_amps = 0.5,
-                   adjust_dels = 0.8,
+                   label_offset = 0.04,
                    genome_build="hg38",
                    hide_neutral = TRUE)
+
+# A plain grey chromosome, or one colour per chromosome, instead of bands
+prettyChromoplot(scores_path = gistic_scores,
+                   default_gene_set = "FL",
+                   genome_build = "grch37",
+                   ideogram = "coloured")
 }
 }

@@ -7,19 +7,25 @@
 #' Other parameters are all optional. For a detailed explanation of how to use these, refer to the parameter descriptions.
 #'
 #' @param scores_path Output file scores.gistic from the run of GISTIC2.0
-#' @param scores_df Optional. Instead of specifying scores_path pass a pre-loaded scores file as a data frame using scores_df
+#' @param scores_df Optional. Instead of specifying scores_path pass a pre-loaded scores file as a data frame using scores_df. This also accepts the bundled peak scores from `GAMBLR.data::get_gistic_scores()`, e.g. `get_gistic_scores("FL")`, which needs no GISTIC output directory.
 #' @param labels_bed Optional. A bed_data object specifying the regions to apply labels.
 #' @param genome_build Defines the chr prefix and the coordinates of the default genes to label if `genes_to_label` is not provided.
 #' Automatically set if labels_bed is provided
 #' @param cutoff Optional. Used to determine which regions to color as aberrant. Must be float in the range between 0 and 1. The higher the number, the less regions will be considered as aberrant. The default is 0.5.
-#' @param adjust_amps Optional. The value of G-score for highest amplification peak will be multiplied by this value to determine how far up the gene label will be displayed. Default 0.5.
-#' @param adjust_dels Optional. The value of G-score for highest deletion peak will be multiplied by this value to determine how far down the gene label will be displayed. Default 2.75.
+#' @param ideogram Optional. How to draw the chromosome at y = 0: "bands" (default) for a Giemsa-banded ideogram with a pinched centromere, taken from the cytoband table's stain column; "plain" for one uniform grey bar per chromosome; "coloured" for one colour per chromosome from `get_gambl_colours("chromosome")`.
+#' @param ideogram_height Optional. Total height of the ideogram as a fraction of the G-score range, so it keeps its proportions whatever the scores look like. Default 0.06.
+#' @param label_offset Optional. Where the row of labels sits, as a fraction of the G-score range beyond the highest amplification and lowest deletion. Every label in a row shares one y, so leader lines are short and comparable. Default 0.04.
+#' @param label_room Optional. Vertical room a 20-character label needs, as a fraction of the G-score range. Each side of the plot is padded from its own longest label, so a long deletion label doesn't squash the amplification side. Raise it if labels are clipped. Default 0.3.
 #' @param label_size Optional. The font size for the gene label to be displayed. Default 3.
+#' @param max_overlaps Optional. Passed to ggrepel as `max.overlaps`. Default 10 (ggrepel's own), which thins a crowded set and warns about what it dropped. Set it to Inf to draw every label you asked for, accepting that a dense region such as the chr6 MHC can become unreadable.
+#' @param arrow_head Optional. Arrowhead on the leader line: "none" (default), "open" or "closed". Arrowheads are drawn tangent to the leader, so they only point sensibly when `segment.curvature` is 0.
+#' @param segment_colour Optional. Colour of the leader lines. Default "grey35".
 #' @param force_pull Optional. How strong the gene name label will be pulled towards a data point. Default 0 (no pulling).
-#' @param segment.curvature Optional. Indicates whether arrow to the data point should be curved. Accepts numeric value, where negative is for left-hand and positive for right-hand curves, and 0 for straight lines. Default 0.25.
-#' @param segment.ncp Optional. Indicates number of control points to make a smoother curve. Higher value allows for more flexibility for the curve. Default 4.
-#' @param segment.angle Optional. Numeric value in the range 0-180, where less than 90 skews control points of the arrow from label to data point toward the start point. Default 25.
+#' @param segment.curvature Optional. Indicates whether the leader to the data point should be curved. Accepts numeric value, where negative is for left-hand and positive for right-hand curves, and 0 for straight lines. Default 0 (straight).
+#' @param segment.ncp Optional. Indicates number of control points to make a smoother curve. Higher value allows for more flexibility for the curve. Only used when `segment.curvature` is not 0. Default 4.
+#' @param segment.angle Optional. Numeric value in the range 0-180, where less than 90 skews control points of the leader from label to data point toward the start point. Only used when `segment.curvature` is not 0. Default 25.
 #' @param hide_neutral Optional. Set to TRUE to hide all neutral (insignificant) regions instead of plotting them in grey
+#' @param adjust_amps,adjust_dels Deprecated and ignored. Labels are now placed on a shared row set by `label_offset` instead of being nudged by a multiple of the most extreme G-score.
 #' @param verbose
 #' @return plot
 #'
@@ -76,10 +82,15 @@
 #' prettyChromoplot(scores_path=gistic_scores,
 #'                    cutoff = 0.9,
 #'                    label_size=2,
-#'                    adjust_amps = 0.5,
-#'                    adjust_dels = 0.8,
+#'                    label_offset = 0.04,
 #'                    genome_build="hg38",
 #'                    hide_neutral = TRUE)
+#'
+#' # A plain grey chromosome, or one colour per chromosome, instead of bands
+#' prettyChromoplot(scores_path = gistic_scores,
+#'                    default_gene_set = "FL",
+#'                    genome_build = "grch37",
+#'                    ideogram = "coloured")
 #' }
 prettyChromoplot <- function(scores_path,
                              scores_df,
@@ -87,32 +98,47 @@ prettyChromoplot <- function(scores_path,
                              default_gene_set = "oncogenes",
                              genome_build,
                              cutoff = 0.5,
-                             adjust_amps = 0.5,
-                             adjust_dels = 2.75,
+                             ideogram = c("bands", "plain", "coloured"),
+                             ideogram_height = 0.06,
+                             label_offset = 0.04,
+                             label_room = 0.3,
                              label_size = 3,
+                             max_overlaps = 10,
+                             arrow_head = c("none", "open", "closed"),
+                             segment_colour = "grey35",
                              force_pull = 0,
-                             segment.curvature = 0.25,
+                             segment.curvature = 0,
                              segment.ncp = 4,
                              segment.angle = 25,
                              hide_neutral = FALSE,
+                             adjust_amps = NULL,
+                             adjust_dels = NULL,
                              verbose = FALSE) {
-  if (!missing(scores_path)) {
-    # read GISTIC scores file, convert G-score to be negative for deletions, and relocate chromosome, start, and end columns to be the first three
-    scores <- suppressMessages(read_tsv(scores_path,  show_col_types=F)) %>%
-      dplyr::mutate(`G-score` = ifelse(Type == "Amp", `G-score`, -1 * `G-score`)) %>%
-      dplyr::relocate(Type, .after = frequency) %>%
-      mutate(Chromosome = as.character(Chromosome))
-  } else {
-    if (!missing(scores_df)) {
-      if (!"G-score" %in% colnames(scores_df)) {
-        stop("scores_df doesn't contain the expected columns e.g. G-score")
-      }
-      scores <- scores_df %>%
-        dplyr::mutate(`G-score` = ifelse(Type == "Amp", `G-score`, -1 * `G-score`)) %>%
-        dplyr::relocate(Type, .after = frequency) %>%
-        mutate(Chromosome = as.character(Chromosome))
-    }
+  ideogram <- match.arg(ideogram)
+  arrow_head <- match.arg(arrow_head)
+  if (!is.null(adjust_amps) || !is.null(adjust_dels)) {
+    message(
+      "adjust_amps/adjust_dels are deprecated and ignored: labels now share ",
+      "one row per direction. Use label_offset to move that row, and ",
+      "label_room if long labels are clipped."
+    )
   }
+  # Both routes go through the shared reader, which takes a scores.gistic file
+  # path, a data frame of that file, or the table bundled in GAMBLR.data
+  # (GAMBLR.data::get_gistic_scores()), and normalises to GISTIC's own column
+  # names and an unprefixed Chromosome.
+  if (!missing(scores_path)) {
+    scores <- .gistic_scores_table(scores_path)
+  } else if (!missing(scores_df)) {
+    scores <- .gistic_scores_table(scores_df)
+  } else {
+    stop("give one of scores_path or scores_df")
+  }
+  # G-score is drawn downward for deletions
+  scores <- scores %>%
+    dplyr::mutate(`G-score` = ifelse(Type == "Amp", `G-score`, -1 * `G-score`)) %>%
+    dplyr::relocate(Type, .after = frequency) %>%
+    mutate(Chromosome = as.character(Chromosome))
 
   # annotate each region with direction of changes - used for coloring
   scores$fill <- ifelse(scores$Type == "Amp" &
@@ -213,59 +239,207 @@ prettyChromoplot <- function(scores_path,
     dplyr::mutate(newcol = ifelse(!is.na(name) & !duplicated(name), name, NA), name = newcol) %>%
     dplyr::select(-newcol)
   scores <- mutate(scores,
-    Chromosome = factor(Chromosome, levels = chromord)
+    Chromosome = factor(Chromosome, levels = chromord),
+    # labels anchor on the middle of the interval they came from, not its left
+    # edge, so a leader points at the peak rather than at its start
+    Mid = (Start + End) / 2
   )
   # get coordinates to label chromosome numbers
 
   cytobands <- mutate(cytobands, cb.chromosome = factor(cb.chromosome, levels = chromord))
-  xses <- cytobands %>%
-    arrange(cb.chromosome) %>%
-    dplyr::group_by(cb.chromosome) %>%
-    dplyr::summarise(End = max(cb.end), Mid = End / 2) %>%
-    dplyr::rename("Chromosome" = "cb.chromosome")
+
+  # --- geometry shared by the ideogram and the label rows -------------------
+  # Everything vertical is expressed as a fraction of the G-score range, so the
+  # figure keeps its proportions whatever the scores look like. The old code
+  # used absolute offsets (an ideogram of +/-0.05 G-score, labels nudged by a
+  # multiple of the most extreme peak), which made the ideogram a hairline on
+  # runs with large G-scores and threw the deletion labels three times further
+  # from the profile than the deepest peak.
+  y_hi <- max(scores$`G-score`, 0, na.rm = TRUE)
+  y_lo <- min(scores$`G-score`, 0, na.rm = TRUE)
+  y_span <- y_hi - y_lo
+  if (!is.finite(y_span) || y_span == 0) y_span <- 1
+  ideo_half <- ideogram_height * y_span / 2
+  amp_band <- y_hi + label_offset * y_span
+  del_band <- y_lo - label_offset * y_span
+
+  # --- ideogram -------------------------------------------------------------
+  # The cytoband table already carries the Giemsa stain in `label`, so a real
+  # banded ideogram with a pinched centromere needs no extra dependency: one
+  # rect per band, two triangles for the acen rows, and a per-arm outline so
+  # the chromosome's extent stays legible where the profile is drawn over it.
+  stain_cols <- c(
+    gneg = "#F7F7F7", gpos25 = "#D9D9D9", gpos50 = "#A6A6A6",
+    gpos75 = "#6B6B6B", gpos100 = "#3D3D3D", gvar = "#E8E8E8",
+    stalk = "#8FA2B5", acen = "#C0504D"
+  )
+  cyto <- cytobands %>%
+    dplyr::rename(Chromosome = cb.chromosome) %>%
+    dplyr::filter(!is.na(Chromosome)) %>%
+    dplyr::mutate(arm = substr(cb.name, 1, 1))
+  chrom_len <- cyto %>%
+    dplyr::group_by(Chromosome) %>%
+    dplyr::summarise(End = max(cb.end), Mid = End / 2, .groups = "drop")
+
+  band_fill <- switch(ideogram,
+    bands = unname(stain_cols[cyto$label]),
+    plain = rep("#4D4D4D", nrow(cyto)),
+    coloured = unname(GAMBLR.helpers::get_gambl_colours("chromosome",
+      verbose = FALSE
+    )[paste0("chr", sub("^chr", "", as.character(cyto$Chromosome)))])
+  )
+  band_fill[is.na(band_fill)] <- "#C8C8C8"
+  cyto$band_fill <- band_fill
+  bands <- dplyr::filter(cyto, label != "acen")
+  acen <- dplyr::filter(cyto, label == "acen")
+
+  # acen comes as two rows per chromosome, named p.. and q..; each becomes a
+  # triangle with its base on the outside of the centromere and its apex on
+  # the midline, which is what gives the ideogram its waist.
+  tri <- do.call(rbind, lapply(seq_len(nrow(acen)), function(i) {
+    r <- acen[i, ]
+    on_p <- r$arm == "p"
+    data.frame(
+      Chromosome = r$Chromosome,
+      grp = paste0(as.character(r$Chromosome), "_", r$cb.name),
+      x = if (on_p) {
+        c(r$cb.start, r$cb.start, r$cb.end)
+      } else {
+        c(r$cb.end, r$cb.end, r$cb.start)
+      },
+      y = c(-ideo_half, ideo_half, 0),
+      band_fill = if (ideogram == "bands") unname(stain_cols["acen"]) else r$band_fill,
+      stringsAsFactors = FALSE
+    )
+  }))
+
+  cen <- acen %>%
+    dplyr::group_by(Chromosome) %>%
+    dplyr::summarise(
+      cen_start = min(cb.start), cen_end = max(cb.end),
+      .groups = "drop"
+    ) %>%
+    dplyr::left_join(chrom_len, by = "Chromosome")
+  outline <- rbind(
+    data.frame(Chromosome = cen$Chromosome, xmin = 0, xmax = cen$cen_start),
+    data.frame(Chromosome = cen$Chromosome, xmin = cen$cen_end, xmax = cen$End)
+  )
+
+  # --- labels ---------------------------------------------------------------
+  # Pinning every label in a direction to one y turns the leader into a short
+  # drop from the row to the peak, and ylim stops ggrepel pulling a label back
+  # between the row and the profile -- crowded labels stack outward instead.
+  # angle = 90 means hjust runs along the rotated text, so hjust = 0 grows a
+  # label up and away from the amplification row and hjust = 1 grows it down
+  # and away from the deletion row.
+  amps <- subset(scores, !is.na(name) & Type == "Amp")
+  dels <- subset(scores, !is.na(name) & Type == "Del")
+  # Rotated labels need vertical room, but the two sides rarely need the same
+  # amount, and padding both to the longest label squashes the profile. Size
+  # each side from its own longest label instead.
+  n_amp <- if (nrow(amps)) max(nchar(amps$name), na.rm = TRUE) else 0
+  n_del <- if (nrow(dels)) max(nchar(dels$name), na.rm = TRUE) else 0
+  room_amp <- label_offset + label_room * n_amp / 20
+  room_del <- label_offset + label_room * n_del / 20
+  seg_arrow <- if (arrow_head == "none") {
+    NULL
+  } else {
+    arrow(length = unit(0.04, "inches"), type = arrow_head)
+  }
+  repel_args <- list(
+    size = label_size,
+    max.overlaps = max_overlaps,
+    angle = 90,
+    segment.size = 0.3,
+    segment.color = segment_colour,
+    min.segment.length = 0,
+    force_pull = force_pull,
+    arrow = seg_arrow,
+    segment.curvature = segment.curvature,
+    segment.ncp = segment.ncp,
+    segment.angle = segment.angle
+  )
 
   # main plotting
-  ggplot(data = dplyr::filter(scores, fill == "neutral"), aes(x = Start, y = `G-score`, color = fill, label = name)) +
-    geom_bar(size = 0.2, stat = "identity", position = "dodge") +
-    geom_bar(data = dplyr::filter(scores, fill != "neutral"), size = 0.2, stat = "identity", position = "dodge") +
+  ggplot(scores, aes(x = Mid, y = `G-score`, color = fill, label = name)) +
+    # One rect per scores row, spanning Start to End. geom_bar() only ever saw
+    # Start and took its width from resolution(Start) -- 187 bp on chr1 -- so
+    # the profile was drawn as needles covering ~0.01% of an axis whose
+    # intervals actually tile ~80% of it.
+    # The rects give the filled profile, but GISTIC's tallest peaks sit in
+    # intervals of a few kb -- 405 of the FL run's 4,479 rows have zero width --
+    # and a few kb is far under one pixel at genome scale, so those rects
+    # vanish. A linerange at each interval's midpoint is always drawn at least
+    # one pixel wide, so no peak is lost to the device resolution.
+    geom_rect(
+      data = dplyr::filter(scores, fill == "neutral"), inherit.aes = FALSE,
+      aes(xmin = Start, xmax = End, ymin = 0, ymax = `G-score`, fill = fill),
+      colour = NA
+    ) +
+    geom_linerange(
+      data = dplyr::filter(scores, fill == "neutral"),
+      aes(x = Mid, ymin = 0, ymax = `G-score`), linewidth = 0.2
+    ) +
+    geom_rect(
+      data = dplyr::filter(scores, fill != "neutral"), inherit.aes = FALSE,
+      aes(xmin = Start, xmax = End, ymin = 0, ymax = `G-score`, fill = fill),
+      colour = NA
+    ) +
+    geom_linerange(
+      data = dplyr::filter(scores, fill != "neutral"),
+      aes(x = Mid, ymin = 0, ymax = `G-score`), linewidth = 0.2
+    ) +
+    # The ideogram is drawn after the profile: a run whose neutral regions fill
+    # the panel (the bundled example) buried it completely when it went first.
+    # On top it stays legible and masks only |G-score| < ideogram_height / 2.
+    geom_rect(
+      data = bands, inherit.aes = FALSE,
+      aes(xmin = cb.start, xmax = cb.end, ymin = -ideo_half, ymax = ideo_half),
+      fill = bands$band_fill, colour = NA
+    ) +
+    geom_polygon(
+      data = tri, inherit.aes = FALSE,
+      aes(x = x, y = y, group = grp), fill = tri$band_fill, colour = NA
+    ) +
+    geom_rect(
+      data = outline, inherit.aes = FALSE,
+      aes(xmin = xmin, xmax = xmax, ymin = -ideo_half, ymax = ideo_half),
+      fill = NA, colour = "grey20", linewidth = 0.25
+    ) +
     ylab("G-score") +
-    ggrepel::geom_text_repel(
-      data = subset(scores, !is.na(name) & Type == "Amp"),
-      nudge_y = max(subset(scores, !is.na(name) & Type == "Amp")$`G-score`) * adjust_amps,
-      size = label_size,
-      angle = 90,
-      segment.size = 0.5,
-      segment.color = "#000000",
-      force_pull = force_pull,
-      arrow = arrow(length = unit(0.05, "inches"), type = "closed"),
-      segment.curvature = segment.curvature,
-      segment.ncp = segment.ncp,
-      segment.angle = segment.angle
-    ) +
-    ggrepel::geom_text_repel(
-      data = subset(scores, !is.na(name) & Type == "Del"),
-      nudge_y = min(subset(scores, !is.na(name) & Type == "Del")$`G-score`) * adjust_dels,
-      nudge_x = subset(scores, !is.na(name) & Type == "Del")$Start,
-      size = label_size,
-      angle = 90,
-      segment.size = 0.5,
-      segment.color = "#000000",
-      force_pull = force_pull,
-      arrow = arrow(length = unit(0.05, "inches"), type = "closed"),
-      segment.curvature = segment.curvature,
-      segment.ncp = segment.ncp,
-      segment.angle = segment.angle
-    ) +
-    facet_grid(. ~ Chromosome, scales = "free") +
+    do.call(ggrepel::geom_text_repel, c(
+      list(
+        data = amps, nudge_y = amp_band - amps$`G-score`, hjust = 0,
+        ylim = c(amp_band, NA)
+      ),
+      repel_args
+    )) +
+    do.call(ggrepel::geom_text_repel, c(
+      list(
+        data = dels, nudge_y = del_band - dels$`G-score`, hjust = 1,
+        ylim = c(NA, del_band)
+      ),
+      repel_args
+    )) +
+    scale_y_continuous(expand = expansion(mult = c(room_del, room_amp))) +
+    scale_fill_manual(values = cnv_palette) +
+    # space = "free_x" is what makes a panel's WIDTH track its chromosome's
+    # length. With scales = "free" alone every panel is drawn the same width,
+    # so chr22 (51 Mb) is stretched to match chr1 (249 Mb) and the ideogram
+    # row misstates every chromosome's size. Panels share one y scale either
+    # way: facet_grid frees scales per row, and these panels are all one row.
+    facet_grid(. ~ Chromosome, scales = "free_x", space = "free_x") +
     scale_color_manual(values = cnv_palette) +
     theme_bw() +
     theme(
       axis.title.x = element_blank(), axis.text.x = element_blank(), axis.text.y = element_text(size = 16, colour = "black"),
       axis.ticks.x = element_blank(), axis.ticks.y = element_line(colour = "black"), legend.position = "none",
       panel.spacing.x = unit(0.1, "lines"), panel.border = element_blank(), text = element_text(size = 16, colour = "black"),
-      strip.background = element_blank(), strip.text.x = element_blank(), panel.grid = element_blank()
-    ) +
-    # geom_hline(data=xses,aes(x=),yintercept = 0, size = 7) +
-    geom_rect(data = xses, aes(ymin = -0.05, ymax = 0.05, xmin = 1, xmax = End), inherit.aes = FALSE, colour = "black") +
-    geom_text(data = xses, aes(label = Chromosome, x = Mid, y = 0), size = 4, color = "white")
+      # The chromosome number used to sit inside the ideogram in white. A
+      # banded ideogram is mostly pale, so it moves to the facet strip, where
+      # it is readable whatever the bands underneath it look like.
+      strip.background = element_blank(),
+      strip.text.x = element_text(size = 11, colour = "black", margin = margin(b = 2)),
+      panel.grid = element_blank()
+    )
 }
