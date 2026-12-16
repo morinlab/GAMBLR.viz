@@ -24,17 +24,18 @@ prettyChromoplot(
   segment.ncp = 4,
   segment.angle = 25,
   hide_neutral = FALSE,
+  chromosomes = NULL,
   adjust_amps = NULL,
   adjust_dels = NULL,
   verbose = FALSE
 )
 }
 \arguments{
-\item{scores_path}{Output file scores.gistic from the run of GISTIC2.0}
+\item{scores_path}{Output file scores.gistic from the run of GISTIC2.0. A named character vector of paths stacks one run per row, e.g. `c(FL = "fl/scores.gistic", DLBCL = "dlbcl/scores.gistic")`.}
 
-\item{scores_df}{Optional. Instead of specifying scores_path pass a pre-loaded scores file as a data frame using scores_df. This also accepts the bundled peak scores from `GAMBLR.data::get_gistic_scores()`, e.g. `get_gistic_scores("FL")`, which needs no GISTIC output directory.}
+\item{scores_df}{Optional. Instead of specifying scores_path pass a pre-loaded scores file as a data frame using scores_df. This also accepts the bundled peak scores from `GAMBLR.data::get_gistic_scores()`, e.g. `get_gistic_scores("FL")`, which needs no GISTIC output directory. To stack runs as rows give a named list, e.g. `list(FL = get_gistic_scores("FL"), DLBCL = get_gistic_scores("DLBCL"))`, or one data frame carrying a `dataset` column; a bundled table holding more than one run is split on its `entity` column automatically. The names, or the column's values, become the row labels and set the row order.}
 
-\item{labels_bed}{Optional. A bed_data object specifying the regions to apply labels. An optional `direction` column restricts each label to one side of the plot: give "gain"/"amp"/"amplification" to label a region only where it is amplified, or "loss"/"del"/"deletion" only where it is deleted (case is ignored, and `NA` leaves that row unrestricted). Without the column a region is labelled on whichever side the scores file reaches first, which puts a curated deletion on the amplification side wherever both directions are significant.}
+\item{labels_bed}{Optional. A bed_data object specifying the regions to apply labels. An optional `dataset` column restricts each label to one row of a stacked figure, naming one of the rows; rows without the column, or with `NA`, are labelled wherever their region is significant, which is what a feature shared by both cohorts wants. An optional `direction` column restricts each label to one side of the plot: give "gain"/"amp"/"amplification" to label a region only where it is amplified, or "loss"/"del"/"deletion" only where it is deleted (case is ignored, and `NA` leaves that row unrestricted). Without the column a region is labelled on whichever side the scores file reaches first, which puts a curated deletion on the amplification side wherever both directions are significant.}
 
 \item{genome_build}{Defines the chr prefix and the coordinates of the default genes to label if `genes_to_label` is not provided.
 Automatically set if labels_bed is provided}
@@ -67,6 +68,8 @@ Automatically set if labels_bed is provided}
 
 \item{hide_neutral}{Optional. Set to TRUE to hide all neutral (insignificant) regions instead of plotting them in grey}
 
+\item{chromosomes}{Optional. Restrict the plot to these chromosomes, e.g. `6`, `c(1, 6, 9)` or `"chr6"`; the chr prefix is optional and is matched to the genome build. Panels are drawn in the order given. Drawing one chromosome at a time is the way to read a crowded run: the panel gets the whole figure width, so labels that `max_overlaps` would have thinned at genome scale have room, and the x axis is then labelled in Mb so a peak can be read off against a coordinate. Raise `max_overlaps` to take advantage of the extra room. Default: every autosome.}
+
 \item{adjust_amps, adjust_dels}{Deprecated and ignored. Labels are now placed on a shared row set by `label_offset` instead of being nudged by a multiple of the most extreme G-score.}
 }
 \value{
@@ -79,6 +82,14 @@ Use GISTIC2.0 scores output to reproduce maftools::chromoplot with more flexibil
 This function uses GISTIC2.0 scores to create a chromosome plot, based on a similar plotting function from `maftools`.
 The only required parameter for this function is `scores`, which is the path to a file with GISTIC2.0 scores.
 Other parameters are all optional. For a detailed explanation of how to use these, refer to the parameter descriptions.
+
+Two runs can share one figure, one above the other, by naming them (see
+`scores_df`). They are drawn against a shared y axis, so a peak in one
+cohort can be read against the same peak in the other; the chromosome
+drawing and the x axis are shared down each column. Assembling two
+separate figures afterwards cannot do this, and repeats every label in
+both panels -- a `dataset` column on `labels_bed` is what pins a label to
+the cohort it belongs to.
 }
 \examples{
 cat("Running example for function: prettyChromoplot\n")
@@ -139,5 +150,13 @@ prettyChromoplot(scores_path = gistic_scores,
                    default_gene_set = "FL",
                    genome_build = "grch37",
                    ideogram = "coloured")
+
+# Two cohorts stacked, FL above DLBCL, on one chromosome
+prettyChromoplot(
+  scores_df = list(FL = GAMBLR.data::get_gistic_scores("FL"),
+                   DLBCL = GAMBLR.data::get_gistic_scores("DLBCL")),
+  genome_build = "grch37",
+  chromosomes = 1,
+  default_gene_set = "FL")
 }
 }

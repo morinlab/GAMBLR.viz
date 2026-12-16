@@ -6,9 +6,18 @@
 #' The only required parameter for this function is `scores`, which is the path to a file with GISTIC2.0 scores.
 #' Other parameters are all optional. For a detailed explanation of how to use these, refer to the parameter descriptions.
 #'
-#' @param scores_path Output file scores.gistic from the run of GISTIC2.0
-#' @param scores_df Optional. Instead of specifying scores_path pass a pre-loaded scores file as a data frame using scores_df. This also accepts the bundled peak scores from `GAMBLR.data::get_gistic_scores()`, e.g. `get_gistic_scores("FL")`, which needs no GISTIC output directory.
-#' @param labels_bed Optional. A bed_data object specifying the regions to apply labels. An optional `direction` column restricts each label to one side of the plot: give "gain"/"amp"/"amplification" to label a region only where it is amplified, or "loss"/"del"/"deletion" only where it is deleted (case is ignored, and `NA` leaves that row unrestricted). Without the column a region is labelled on whichever side the scores file reaches first, which puts a curated deletion on the amplification side wherever both directions are significant.
+#' Two runs can share one figure, one above the other, by naming them (see
+#' `scores_df`). They are drawn against a shared y axis, so a peak in one
+#' cohort can be read against the same peak in the other; the chromosome
+#' drawing and the x axis are shared down each column. Assembling two
+#' separate figures afterwards cannot do this, and repeats every label in
+#' both panels -- a `dataset` column on `labels_bed` is what pins a label to
+#' the cohort it belongs to.
+#'
+#' @param scores_path Output file scores.gistic from the run of GISTIC2.0. A named character vector of paths stacks one run per row, e.g. `c(FL = "fl/scores.gistic", DLBCL = "dlbcl/scores.gistic")`.
+#' @param scores_df Optional. Instead of specifying scores_path pass a pre-loaded scores file as a data frame using scores_df. This also accepts the bundled peak scores from `GAMBLR.data::get_gistic_scores()`, e.g. `get_gistic_scores("FL")`, which needs no GISTIC output directory. To stack runs as rows give a named list, e.g. `list(FL = get_gistic_scores("FL"), DLBCL = get_gistic_scores("DLBCL"))`, or one data frame carrying a `dataset` column; a bundled table holding more than one run is split on its `entity` column automatically. The names, or the column's values, become the row labels and set the row order.
+#' @param labels_bed Optional. A bed_data object specifying the regions to apply labels. An optional `dataset` column restricts each label to one row of a stacked figure, naming one of the rows; rows without the column, or with `NA`, are labelled wherever their region is significant, which is what a feature shared by both cohorts wants. An optional `direction` column restricts each label to one side of the plot: give "gain"/"amp"/"amplification" to label a region only where it is amplified, or "loss"/"del"/"deletion" only where it is deleted (case is ignored, and `NA` leaves that row unrestricted). Without the column a region is labelled on whichever side the scores file reaches first, which puts a curated deletion on the amplification side wherever both directions are significant.
+#' @param chromosomes Optional. Restrict the plot to these chromosomes, e.g. `6`, `c(1, 6, 9)` or `"chr6"`; the chr prefix is optional and is matched to the genome build. Panels are drawn in the order given. Drawing one chromosome at a time is the way to read a crowded run: the panel gets the whole figure width, so labels that `max_overlaps` would have thinned at genome scale have room, and the x axis is then labelled in Mb so a peak can be read off against a coordinate. Raise `max_overlaps` to take advantage of the extra room. Default: every autosome.
 #' @param genome_build Defines the chr prefix and the coordinates of the default genes to label if `genes_to_label` is not provided.
 #' Automatically set if labels_bed is provided
 #' @param cutoff Optional. Used to determine which regions to color as aberrant. Must be float in the range between 0 and 1. The higher the number, the less regions will be considered as aberrant. The default is 0.5.
@@ -91,6 +100,14 @@
 #'                    default_gene_set = "FL",
 #'                    genome_build = "grch37",
 #'                    ideogram = "coloured")
+#'
+#' # Two cohorts stacked, FL above DLBCL, on one chromosome
+#' prettyChromoplot(
+#'   scores_df = list(FL = GAMBLR.data::get_gistic_scores("FL"),
+#'                    DLBCL = GAMBLR.data::get_gistic_scores("DLBCL")),
+#'   genome_build = "grch37",
+#'   chromosomes = 1,
+#'   default_gene_set = "FL")
 #' }
 prettyChromoplot <- function(scores_path,
                              scores_df,
@@ -111,6 +128,7 @@ prettyChromoplot <- function(scores_path,
                              segment.ncp = 4,
                              segment.angle = 25,
                              hide_neutral = FALSE,
+                             chromosomes = NULL,
                              adjust_amps = NULL,
                              adjust_dels = NULL,
                              verbose = FALSE) {
@@ -127,18 +145,64 @@ prettyChromoplot <- function(scores_path,
   # path, a data frame of that file, or the table bundled in GAMBLR.data
   # (GAMBLR.data::get_gistic_scores()), and normalises to GISTIC's own column
   # names and an unprefixed Chromosome.
+  #
+  # Several runs stack as rows of one figure: pass a named list of any of
+  # those inputs, a named character vector of paths, or one data frame
+  # carrying a `dataset` column (or `entity`, which is what
+  # GAMBLR.data::get_gistic_scores() calls it when it returns more than one
+  # run). Everything downstream is written against a `dataset` column that is
+  # a constant in the single-run case, so one code path serves both.
   if (!missing(scores_path)) {
-    scores <- .gistic_scores_table(scores_path)
+    src <- scores_path
   } else if (!missing(scores_df)) {
-    scores <- .gistic_scores_table(scores_df)
+    src <- scores_df
   } else {
     stop("give one of scores_path or scores_df")
   }
+  if (is.data.frame(src)) {
+    by <- if ("dataset" %in% names(src)) {
+      "dataset"
+    } else if ("entity" %in% names(src) &&
+               dplyr::n_distinct(src$entity) > 1) {
+      "entity"
+    } else {
+      NULL
+    }
+    if (is.null(by)) {
+      src <- list(src)
+    } else {
+      lev <- if (is.factor(src[[by]])) {
+        levels(droplevels(src[[by]]))
+      } else {
+        unique(as.character(src[[by]]))
+      }
+      src <- split(src, factor(as.character(src[[by]]), levels = lev))[lev]
+    }
+  } else if (!is.list(src)) {
+    src <- as.list(src)
+  }
+  if (!length(src)) {
+    stop("no scores to plot")
+  }
+  stacked <- length(src) > 1
+  if (stacked && (is.null(names(src)) || any(!nzchar(names(src))))) {
+    stop("name every run when stacking, e.g. list(FL = ..., DLBCL = ...): ",
+         "the names become the row labels and the row order")
+  }
+  ds_levels <- if (is.null(names(src))) "" else names(src)
+  scores <- dplyr::bind_rows(lapply(seq_along(src), function(i) {
+    d <- .gistic_scores_table(src[[i]])
+    d$dataset <- ds_levels[i]
+    d
+  }))
   # G-score is drawn downward for deletions
   scores <- scores %>%
     dplyr::mutate(`G-score` = ifelse(Type == "Amp", `G-score`, -1 * `G-score`)) %>%
     dplyr::relocate(Type, .after = frequency) %>%
-    mutate(Chromosome = as.character(Chromosome))
+    mutate(
+      Chromosome = as.character(Chromosome),
+      dataset = factor(dataset, levels = ds_levels)
+    )
 
   # annotate each region with direction of changes - used for coloring
   scores$fill <- ifelse(scores$Type == "Amp" &
@@ -213,6 +277,23 @@ prettyChromoplot <- function(scores_path,
       }
       genes_to_label$direction <- norm
     }
+    # an optional dataset column pins a label to one row of a stacked figure,
+    # which is the whole reason to stack in one plot rather than assemble two.
+    # Without the column a label is drawn in every row where its region is
+    # significant, which is what you want for a feature the cohorts share.
+    if ("dataset" %in% names(genes_to_label)) {
+      lab_ds <- as.character(genes_to_label$dataset)
+      unknown <- setdiff(unique(lab_ds[!is.na(lab_ds)]), ds_levels)
+      if (length(unknown)) {
+        stop("labels_bed$dataset names rows that are not in this figure: ",
+             paste(unknown, collapse = ", "), ". The rows are: ",
+             paste(ds_levels, collapse = ", "))
+      }
+      # renamed before the overlap below, which would otherwise collide with
+      # the scores table's own dataset column
+      genes_to_label$label_dataset <- lab_ds
+      genes_to_label$dataset <- NULL
+    }
   }
   # if no file is provided, annotate with oncogenes in GAMBLR package
   if (genome_build == "grch37") {
@@ -233,6 +314,32 @@ prettyChromoplot <- function(scores_path,
 
   cytobands <- dplyr::filter(cytobands, !grepl("X", cb.chromosome)) %>%
     dplyr::filter(!grepl("Y", cb.chromosome))
+
+  # --- optional per-chromosome restriction ---------------------------------
+  # Subsetting the scores alone is not enough: the facet layout is computed
+  # from every layer, so the cytoband rects would still open a panel for each
+  # of the 22 autosomes and leave 21 of them holding an ideogram and nothing
+  # else. chromord drives both the factor levels and the panel order, so the
+  # restriction has to happen here, with the ideogram going the same way.
+  single_chrom <- FALSE
+  if (!is.null(chromosomes)) {
+    want <- sub("^chr", "", as.character(chromosomes))
+    want <- if (genome_build == "grch37") want else paste0("chr", want)
+    not_there <- setdiff(want, chromord)
+    if (length(not_there)) {
+      stop("chromosomes not among this genome build's autosomes: ",
+           paste(not_there, collapse = ", "),
+           ". GISTIC runs without the sex chromosomes, so only 1-22 can be drawn.")
+    }
+    chromord <- want
+    scores <- dplyr::filter(scores, Chromosome %in% chromord)
+    scores_labeling <- dplyr::filter(scores_labeling, Chromosome %in% chromord)
+    cytobands <- dplyr::filter(cytobands, cb.chromosome %in% chromord)
+    if (!nrow(scores)) {
+      stop("the scores file has no rows on ", paste(chromord, collapse = ", "))
+    }
+    single_chrom <- length(chromord) == 1
+  }
   # overlap scores with genes to annotate
   scores <- cool_overlaps(
     scores_labeling,
@@ -255,13 +362,22 @@ prettyChromoplot <- function(scores_path,
       name = ifelse(!is.na(name) & !is.na(direction) & direction != Type,
                     NA, name))
   }
+  # a label carrying a dataset belongs only to that row
+  if ("label_dataset" %in% names(scores)) {
+    scores <- dplyr::mutate(scores,
+      name = ifelse(!is.na(name) & !is.na(label_dataset) &
+                      label_dataset != as.character(dataset), NA, name))
+  }
   scores <- scores %>%
     # if gene to annotate is provided, but it is in region with no CNV, do not label it
     dplyr::mutate(name = ifelse(!is.na(name) & fill == "neutral", NA, name)) %>%
-    # if gene is covering multiple adjacent regions, label only once
-    dplyr::group_by(name) %>%
+    # if gene is covering multiple adjacent regions, label only once. The
+    # grouping carries dataset so a feature significant in both cohorts is
+    # still labelled once per row rather than once in the whole figure.
+    dplyr::group_by(dataset, name) %>%
     dplyr::mutate(newcol = ifelse(!is.na(name) & !duplicated(name), name, NA), name = newcol) %>%
-    dplyr::select(-newcol)
+    dplyr::select(-newcol) %>%
+    dplyr::ungroup()
   scores <- mutate(scores,
     Chromosome = factor(Chromosome, levels = chromord),
     # labels anchor on the middle of the interval they came from, not its left
@@ -349,6 +465,27 @@ prettyChromoplot <- function(scores_path,
     data.frame(Chromosome = cen$Chromosome, xmin = cen$cen_end, xmax = cen$End)
   )
 
+  # The same chromosome is drawn in every row, so the ideogram frames are
+  # repeated once per run. ggplot would replicate a layer whose data lacks the
+  # faceting variable, which is nearly enough -- but the band and centromere
+  # colours are passed as bare vectors rather than through a scale (the one
+  # fill scale is already spent on the profile), and a bare vector is not
+  # replicated with the data. Repeating the rows here keeps colour and row in
+  # step.
+  if (stacked) {
+    per_row <- function(d) {
+      out <- dplyr::bind_rows(lapply(ds_levels, function(k) {
+        d$dataset <- k
+        d
+      }))
+      out$dataset <- factor(out$dataset, levels = ds_levels)
+      out
+    }
+    bands <- per_row(bands)
+    tri <- per_row(tri)
+    outline <- per_row(outline)
+  }
+
   # --- labels ---------------------------------------------------------------
   # Pinning every label in a direction to one y turns the leader into a short
   # drop from the row to the peak, and ylim stops ggrepel pulling a label back
@@ -385,7 +522,7 @@ prettyChromoplot <- function(scores_path,
   )
 
   # main plotting
-  ggplot(scores, aes(x = Mid, y = `G-score`, color = fill, label = name)) +
+  p <- ggplot(scores, aes(x = Mid, y = `G-score`, color = fill, label = name)) +
     # One rect per scores row, spanning Start to End. geom_bar() only ever saw
     # Start and took its width from resolution(Start) -- 187 bp on chr1 -- so
     # the profile was drawn as needles covering ~0.01% of an axis whose
@@ -452,7 +589,14 @@ prettyChromoplot <- function(scores_path,
     # so chr22 (51 Mb) is stretched to match chr1 (249 Mb) and the ideogram
     # row misstates every chromosome's size. Panels share one y scale either
     # way: facet_grid frees scales per row, and these panels are all one row.
-    facet_grid(. ~ Chromosome, scales = "free_x", space = "free_x") +
+    # A second run becomes a second ROW; the ideogram frames were repeated
+    # per row above. y stays shared across rows, which is what makes the two
+    # profiles comparable and keeps the single ideo_half / amp_band /
+    # del_band above valid for both.
+    facet_grid(
+      if (stacked) dataset ~ Chromosome else . ~ Chromosome,
+      scales = "free_x", space = "free_x"
+    ) +
     scale_color_manual(values = cnv_palette) +
     theme_bw() +
     theme(
@@ -466,4 +610,30 @@ prettyChromoplot <- function(scores_path,
       strip.text.x = element_text(size = 11, colour = "black", margin = margin(b = 2)),
       panel.grid = element_blank()
     )
+
+  # The row label names the run. Give the rows a little air as well: the top
+  # row's deletion labels and the bottom row's amplification labels grow
+  # toward each other.
+  if (stacked) {
+    p <- p + theme(
+      strip.text.y = element_text(size = 13, colour = "black", angle = -90),
+      panel.spacing.y = unit(0.8, "lines")
+    )
+  }
+
+  # With one chromosome in the figure the x axis finally means something you
+  # can look up, so label it. At genome scale it is suppressed because 22
+  # panels of coordinates is noise.
+  if (single_chrom) {
+    p <- p +
+      scale_x_continuous(
+        labels = function(x) paste0(round(x / 1e6), " Mb"),
+        expand = expansion(mult = 0.01)
+      ) +
+      theme(
+        axis.text.x = element_text(size = 11, colour = "black"),
+        axis.ticks.x = element_line(colour = "black")
+      )
+  }
+  p
 }
