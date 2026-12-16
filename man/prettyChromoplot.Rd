@@ -25,6 +25,7 @@ prettyChromoplot(
   segment.angle = 25,
   hide_neutral = FALSE,
   chromosomes = NULL,
+  orientation = c("horizontal", "vertical"),
   adjust_amps = NULL,
   adjust_dels = NULL,
   verbose = FALSE
@@ -70,6 +71,8 @@ Automatically set if labels_bed is provided}
 
 \item{chromosomes}{Optional. Restrict the plot to these chromosomes, e.g. `6`, `c(1, 6, 9)` or `"chr6"`; the chr prefix is optional and is matched to the genome build. Panels are drawn in the order given. Drawing one chromosome at a time is the way to read a crowded run: the panel gets the whole figure width, so labels that `max_overlaps` would have thinned at genome scale have room, and the x axis is then labelled in Mb so a peak can be read off against a coordinate. Raise `max_overlaps` to take advantage of the extra room. Default: every autosome.}
 
+\item{orientation}{Optional. "horizontal" (default) lays the chromosomes out across the page with the G-score profile running up for amplifications and down for deletions. "vertical" transposes the whole figure into GISTIC's own layout: the chromosomes run DOWN the page with chr1 at the top and the p arm at the top of each one, amplifications go right and deletions left, the chromosome name sits in a strip on the left, and labels read straight across instead of rotated. Two runs become side-by-side columns rather than stacked rows. Panel extent tracks chromosome length in both.}
+
 \item{adjust_amps, adjust_dels}{Deprecated and ignored. Labels are now placed on a shared row set by `label_offset` instead of being nudged by a multiple of the most extreme G-score.}
 }
 \value{
@@ -83,8 +86,9 @@ This function uses GISTIC2.0 scores to create a chromosome plot, based on a simi
 The only required parameter for this function is `scores`, which is the path to a file with GISTIC2.0 scores.
 Other parameters are all optional. For a detailed explanation of how to use these, refer to the parameter descriptions.
 
-Two runs can share one figure, one above the other, by naming them (see
-`scores_df`). They are drawn against a shared y axis, so a peak in one
+Two runs can share one figure by naming them (see `scores_df`): one above
+the other when `orientation` is horizontal, side by side when it is
+vertical. They are drawn against a shared y axis, so a peak in one
 cohort can be read against the same peak in the other; the chromosome
 drawing and the x axis are shared down each column. Assembling two
 separate figures afterwards cannot do this, and repeats every label in
@@ -158,5 +162,11 @@ prettyChromoplot(
   genome_build = "grch37",
   chromosomes = 1,
   default_gene_set = "FL")
+
+# GISTIC's own layout: chromosomes down the page, gains right, losses left
+prettyChromoplot(scores_path = gistic_scores,
+                   default_gene_set = "FL",
+                   genome_build = "grch37",
+                   orientation = "vertical")
 }
 }

@@ -6,8 +6,9 @@
 #' The only required parameter for this function is `scores`, which is the path to a file with GISTIC2.0 scores.
 #' Other parameters are all optional. For a detailed explanation of how to use these, refer to the parameter descriptions.
 #'
-#' Two runs can share one figure, one above the other, by naming them (see
-#' `scores_df`). They are drawn against a shared y axis, so a peak in one
+#' Two runs can share one figure by naming them (see `scores_df`): one above
+#' the other when `orientation` is horizontal, side by side when it is
+#' vertical. They are drawn against a shared y axis, so a peak in one
 #' cohort can be read against the same peak in the other; the chromosome
 #' drawing and the x axis are shared down each column. Assembling two
 #' separate figures afterwards cannot do this, and repeats every label in
@@ -17,6 +18,7 @@
 #' @param scores_path Output file scores.gistic from the run of GISTIC2.0. A named character vector of paths stacks one run per row, e.g. `c(FL = "fl/scores.gistic", DLBCL = "dlbcl/scores.gistic")`.
 #' @param scores_df Optional. Instead of specifying scores_path pass a pre-loaded scores file as a data frame using scores_df. This also accepts the bundled peak scores from `GAMBLR.data::get_gistic_scores()`, e.g. `get_gistic_scores("FL")`, which needs no GISTIC output directory. To stack runs as rows give a named list, e.g. `list(FL = get_gistic_scores("FL"), DLBCL = get_gistic_scores("DLBCL"))`, or one data frame carrying a `dataset` column; a bundled table holding more than one run is split on its `entity` column automatically. The names, or the column's values, become the row labels and set the row order.
 #' @param labels_bed Optional. A bed_data object specifying the regions to apply labels. An optional `dataset` column restricts each label to one row of a stacked figure, naming one of the rows; rows without the column, or with `NA`, are labelled wherever their region is significant, which is what a feature shared by both cohorts wants. An optional `direction` column restricts each label to one side of the plot: give "gain"/"amp"/"amplification" to label a region only where it is amplified, or "loss"/"del"/"deletion" only where it is deleted (case is ignored, and `NA` leaves that row unrestricted). Without the column a region is labelled on whichever side the scores file reaches first, which puts a curated deletion on the amplification side wherever both directions are significant.
+#' @param orientation Optional. "horizontal" (default) lays the chromosomes out across the page with the G-score profile running up for amplifications and down for deletions. "vertical" transposes the whole figure into GISTIC's own layout: the chromosomes run DOWN the page with chr1 at the top and the p arm at the top of each one, amplifications go right and deletions left, the chromosome name sits in a strip on the left, and labels read straight across instead of rotated. Two runs become side-by-side columns rather than stacked rows. Panel extent tracks chromosome length in both.
 #' @param chromosomes Optional. Restrict the plot to these chromosomes, e.g. `6`, `c(1, 6, 9)` or `"chr6"`; the chr prefix is optional and is matched to the genome build. Panels are drawn in the order given. Drawing one chromosome at a time is the way to read a crowded run: the panel gets the whole figure width, so labels that `max_overlaps` would have thinned at genome scale have room, and the x axis is then labelled in Mb so a peak can be read off against a coordinate. Raise `max_overlaps` to take advantage of the extra room. Default: every autosome.
 #' @param genome_build Defines the chr prefix and the coordinates of the default genes to label if `genes_to_label` is not provided.
 #' Automatically set if labels_bed is provided
@@ -108,6 +110,12 @@
 #'   genome_build = "grch37",
 #'   chromosomes = 1,
 #'   default_gene_set = "FL")
+#'
+#' # GISTIC's own layout: chromosomes down the page, gains right, losses left
+#' prettyChromoplot(scores_path = gistic_scores,
+#'                    default_gene_set = "FL",
+#'                    genome_build = "grch37",
+#'                    orientation = "vertical")
 #' }
 prettyChromoplot <- function(scores_path,
                              scores_df,
@@ -129,11 +137,14 @@ prettyChromoplot <- function(scores_path,
                              segment.angle = 25,
                              hide_neutral = FALSE,
                              chromosomes = NULL,
+                             orientation = c("horizontal", "vertical"),
                              adjust_amps = NULL,
                              adjust_dels = NULL,
                              verbose = FALSE) {
   ideogram <- match.arg(ideogram)
   arrow_head <- match.arg(arrow_head)
+  orientation <- match.arg(orientation)
+  vertical <- orientation == "vertical"
   if (!is.null(adjust_amps) || !is.null(adjust_dels)) {
     message(
       "adjust_amps/adjust_dels are deprecated and ignored: labels now share ",
@@ -507,10 +518,35 @@ prettyChromoplot <- function(scores_path,
   } else {
     arrow(length = unit(0.04, "inches"), type = arrow_head)
   }
+  # --- orientation ----------------------------------------------------------
+  # The vertical layout is a transpose, not a coord_flip(). coord_flip() turns
+  # the marks inside a panel but leaves the facet layout alone, and the facet
+  # layout is what makes a panel's extent track its chromosome's length:
+  # space = "free_x" sizes panel WIDTHS from the x scale whatever the coord
+  # does, so a flipped figure would run the chromosomes down the page and keep
+  # sizing them across it. Every layer is therefore written once, in the
+  # horizontal sense, and A() swaps the aesthetic names when the figure is
+  # transposed. The scores need no change: G-score is already negative for
+  # deletions, so losses go left and gains right on their own.
+  A <- if (vertical) {
+    swap <- c(x = "y", y = "x", xmin = "ymin", xmax = "ymax",
+              ymin = "xmin", ymax = "xmax", xend = "yend", yend = "xend")
+    function(...) {
+      m <- aes(...)
+      nm <- names(m)
+      names(m) <- ifelse(nm %in% names(swap), swap[nm], nm)
+      m
+    }
+  } else {
+    function(...) aes(...)
+  }
+
   repel_args <- list(
     size = label_size,
     max.overlaps = max_overlaps,
-    angle = 90,
+    # horizontal: labels are rotated and stack away from the profile. vertical:
+    # they read straight across, which is the point of the layout.
+    angle = if (vertical) 0 else 90,
     segment.size = 0.3,
     segment.color = segment_colour,
     min.segment.length = 0,
@@ -522,7 +558,7 @@ prettyChromoplot <- function(scores_path,
   )
 
   # main plotting
-  p <- ggplot(scores, aes(x = Mid, y = `G-score`, color = fill, label = name)) +
+  p <- ggplot(scores, A(x = Mid, y = `G-score`, color = fill, label = name)) +
     # One rect per scores row, spanning Start to End. geom_bar() only ever saw
     # Start and took its width from resolution(Start) -- 187 bp on chr1 -- so
     # the profile was drawn as needles covering ~0.01% of an axis whose
@@ -534,68 +570,85 @@ prettyChromoplot <- function(scores_path,
     # one pixel wide, so no peak is lost to the device resolution.
     geom_rect(
       data = dplyr::filter(scores, fill == "neutral"), inherit.aes = FALSE,
-      aes(xmin = Start, xmax = End, ymin = 0, ymax = `G-score`, fill = fill),
+      A(xmin = Start, xmax = End, ymin = 0, ymax = `G-score`, fill = fill),
       colour = NA
     ) +
     geom_linerange(
       data = dplyr::filter(scores, fill == "neutral"),
-      aes(x = Mid, ymin = 0, ymax = `G-score`), linewidth = 0.2
+      A(x = Mid, ymin = 0, ymax = `G-score`), linewidth = 0.2
     ) +
     geom_rect(
       data = dplyr::filter(scores, fill != "neutral"), inherit.aes = FALSE,
-      aes(xmin = Start, xmax = End, ymin = 0, ymax = `G-score`, fill = fill),
+      A(xmin = Start, xmax = End, ymin = 0, ymax = `G-score`, fill = fill),
       colour = NA
     ) +
     geom_linerange(
       data = dplyr::filter(scores, fill != "neutral"),
-      aes(x = Mid, ymin = 0, ymax = `G-score`), linewidth = 0.2
+      A(x = Mid, ymin = 0, ymax = `G-score`), linewidth = 0.2
     ) +
     # The ideogram is drawn after the profile: a run whose neutral regions fill
     # the panel (the bundled example) buried it completely when it went first.
     # On top it stays legible and masks only |G-score| < ideogram_height / 2.
     geom_rect(
       data = bands, inherit.aes = FALSE,
-      aes(xmin = cb.start, xmax = cb.end, ymin = -ideo_half, ymax = ideo_half),
+      A(xmin = cb.start, xmax = cb.end, ymin = -ideo_half, ymax = ideo_half),
       fill = bands$band_fill, colour = NA
     ) +
     geom_polygon(
       data = tri, inherit.aes = FALSE,
-      aes(x = x, y = y, group = grp), fill = tri$band_fill, colour = NA
+      A(x = x, y = y, group = grp), fill = tri$band_fill, colour = NA
     ) +
     geom_rect(
       data = outline, inherit.aes = FALSE,
-      aes(xmin = xmin, xmax = xmax, ymin = -ideo_half, ymax = ideo_half),
+      A(xmin = xmin, xmax = xmax, ymin = -ideo_half, ymax = ideo_half),
       fill = NA, colour = "grey20", linewidth = 0.25
     ) +
-    ylab("G-score") +
+    (if (vertical) xlab("G-score") else ylab("G-score")) +
     do.call(ggrepel::geom_text_repel, c(
-      list(
-        data = amps, nudge_y = amp_band - amps$`G-score`, hjust = 0,
-        ylim = c(amp_band, NA)
-      ),
+      list(data = amps, hjust = 0),
+      if (vertical) {
+        list(nudge_x = amp_band - amps$`G-score`, xlim = c(amp_band, NA))
+      } else {
+        list(nudge_y = amp_band - amps$`G-score`, ylim = c(amp_band, NA))
+      },
       repel_args
     )) +
     do.call(ggrepel::geom_text_repel, c(
-      list(
-        data = dels, nudge_y = del_band - dels$`G-score`, hjust = 1,
-        ylim = c(NA, del_band)
-      ),
+      list(data = dels, hjust = 1),
+      if (vertical) {
+        list(nudge_x = del_band - dels$`G-score`, xlim = c(NA, del_band))
+      } else {
+        list(nudge_y = del_band - dels$`G-score`, ylim = c(NA, del_band))
+      },
       repel_args
     )) +
-    scale_y_continuous(expand = expansion(mult = c(room_del, room_amp))) +
+    # the G-score axis carries the label rows, so the expansion goes on
+    # whichever axis it has ended up on
+    (if (vertical) {
+      scale_x_continuous(expand = expansion(mult = c(room_del, room_amp)))
+    } else {
+      scale_y_continuous(expand = expansion(mult = c(room_del, room_amp)))
+    }) +
     scale_fill_manual(values = cnv_palette) +
-    # space = "free_x" is what makes a panel's WIDTH track its chromosome's
-    # length. With scales = "free" alone every panel is drawn the same width,
+    # space = "free" on the position axis is what makes a panel's extent track
+    # its chromosome's length. Without it every panel is drawn the same size,
     # so chr22 (51 Mb) is stretched to match chr1 (249 Mb) and the ideogram
-    # row misstates every chromosome's size. Panels share one y scale either
-    # way: facet_grid frees scales per row, and these panels are all one row.
-    # A second run becomes a second ROW; the ideogram frames were repeated
-    # per row above. y stays shared across rows, which is what makes the two
-    # profiles comparable and keeps the single ideo_half / amp_band /
-    # del_band above valid for both.
+    # misstates every chromosome. The G-score axis stays shared, which is what
+    # lets one peak be read against another.
+    #
+    # Horizontal: chromosomes across, a second run becomes a second ROW.
+    # Vertical: chromosomes DOWN with chr1 at the top (facet_grid draws the
+    # first factor level in the first row), and a second run becomes a second
+    # COLUMN, which is the only place left for it.
     facet_grid(
-      if (stacked) dataset ~ Chromosome else . ~ Chromosome,
-      scales = "free_x", space = "free_x"
+      if (vertical) {
+        if (stacked) Chromosome ~ dataset else Chromosome ~ .
+      } else {
+        if (stacked) dataset ~ Chromosome else . ~ Chromosome
+      },
+      scales = if (vertical) "free_y" else "free_x",
+      space = if (vertical) "free_y" else "free_x",
+      switch = if (vertical) "y" else NULL
     ) +
     scale_color_manual(values = cnv_palette) +
     theme_bw() +
@@ -611,10 +664,54 @@ prettyChromoplot <- function(scores_path,
       panel.grid = element_blank()
     )
 
+  # The transpose. Position now runs down the page, so it is reversed: the
+  # p arm belongs at the top of its panel, not the bottom. Coordinates stay
+  # unlabelled at genome scale for the same reason they do horizontally --
+  # 22 panels of them is noise -- and the chromosome name moves to a strip on
+  # the left, where GISTIC's own figures put it.
+  if (vertical) {
+    p <- p +
+      scale_y_reverse(
+        # scale_y_reverse() can hand the formatter a break outside the
+        # data range, which comes through as NA and would print "NA Mb"
+        labels = if (single_chrom) {
+          function(x) ifelse(is.na(x), NA_character_, paste0(round(x / 1e6), " Mb"))
+        } else {
+          waiver()
+        },
+        expand = expansion(mult = 0.01)
+      ) +
+      theme(
+        axis.title.x = element_text(size = 16, colour = "black"),
+        axis.title.y = element_blank(),
+        axis.text.x = element_text(size = 12, colour = "black"),
+        axis.ticks.x = element_line(colour = "black"),
+        axis.text.y = if (single_chrom) {
+          element_text(size = 11, colour = "black")
+        } else {
+          element_blank()
+        },
+        axis.ticks.y = if (single_chrom) {
+          element_line(colour = "black")
+        } else {
+          element_blank()
+        },
+        panel.spacing.y = unit(0.1, "lines"),
+        # with runs side by side a label sits at the very edge of its
+        # column, so the columns need real separation or it reads as the
+        # neighbour's
+        panel.spacing.x = unit(if (stacked) 1.6 else 0.1, "lines"),
+        strip.text.x = element_text(size = 13, colour = "black", margin = margin(b = 3)),
+        strip.text.y.left = element_text(size = 11, colour = "black", angle = 0,
+                                         margin = margin(r = 3))
+      )
+  }
+
   # The row label names the run. Give the rows a little air as well: the top
   # row's deletion labels and the bottom row's amplification labels grow
-  # toward each other.
-  if (stacked) {
+  # toward each other. Vertical figures put the runs side by side instead, so
+  # this does not apply to them.
+  if (stacked && !vertical) {
     p <- p + theme(
       strip.text.y = element_text(size = 13, colour = "black", angle = -90),
       panel.spacing.y = unit(0.8, "lines")
@@ -624,10 +721,10 @@ prettyChromoplot <- function(scores_path,
   # With one chromosome in the figure the x axis finally means something you
   # can look up, so label it. At genome scale it is suppressed because 22
   # panels of coordinates is noise.
-  if (single_chrom) {
+  if (single_chrom && !vertical) {
     p <- p +
       scale_x_continuous(
-        labels = function(x) paste0(round(x / 1e6), " Mb"),
+        labels = function(x) ifelse(is.na(x), NA_character_, paste0(round(x / 1e6), " Mb")),
         expand = expansion(mult = 0.01)
       ) +
       theme(
