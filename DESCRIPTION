@@ -48,7 +48,6 @@ Imports:
     GenomicRanges,
     ggbeeswarm,
     ggcorrplot,
-    ggExtra,
     ggplot2,
     ggpubr,
     ggrepel,
