@@ -36,7 +36,6 @@ Depends:
 VignetteBuilder:
     quarto
 Imports:
-    BSgenome,
     circlize,
     ComplexHeatmap,
     cowplot,
@@ -58,7 +57,6 @@ Imports:
     purrr,
     RColorBrewer,
     readr,
-    Rsamtools,
     S4Vectors,
     stringr,
     survival,
@@ -82,3 +80,4 @@ Remotes:
 Encoding: UTF-8
 LazyData: true
 Config/roxygen2/version: 8.1.0
+RoxygenNote: 7.3.3

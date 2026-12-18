@@ -23,7 +23,7 @@
 #' @param real_coordinates If TRUE, label x-axis with genomic coordinates.
 #' @param reverse If TRUE, reverse the sequence context (currently unused).
 #' @param verbose If TRUE, print diagnostic output.
-#' @import ggseqlogo Rsamtools cowplot BSgenome
+#' @import ggseqlogo cowplot
 #' @import IRanges GenomicRanges
 #' @returns a named list containing a ggplot object and various processed data
 #' @export
@@ -96,54 +96,25 @@ mutation_hotspot_logo <- function(maf_df,
                                   real_coordinates = TRUE,
                                   reverse = FALSE,
                                   verbose = FALSE) {
-  bsgenome_loaded <- FALSE
   include_reference <- TRUE
-  # If there is no fastaPath, it will read it from config key
 
-  # Based on the genome_build the fasta file which will be loaded is different
-  if (missing(fasta_path)) {
-    if ("maf_data" %in% class(maf_df)) {
-      genome_build <- get_genome_build(maf_df)
-    }
-    if (missing(genome_build)) {
-      stop("no genome_build information provided or present in maf")
-    }
-    fasta_path <- NULL
+  # The reference is resolved by GAMBLR.utils::get_reference_sequence(): an
+  # explicit fasta_path, then options(GAMBLR.genome_fasta), then the GAMBLR
+  # config, then the BSgenome package for the build. It also normalises a
+  # leading "chr" to match whichever the reference uses, so the per-build
+  # prefix handling this function used to do is no longer needed.
+  if (missing(fasta_path)) fasta_path <- NULL
+  if (missing(genome_build)) genome_build <- NULL
+  if (is.null(genome_build) && "maf_data" %in% class(maf_df)) {
+    genome_build <- get_genome_build(maf_df)
+  }
+  if (is.null(fasta_path) && is.null(genome_build)) {
+    stop("no genome_build information provided or present in maf")
+  }
+  if (!is.null(fasta_path) && !file.exists(fasta_path)) {
+    stop(paste("cannot find genome fasta file:", fasta_path))
+  }
 
-    if (is.null(fasta_path)) {
-      # try BSgenome
-      installed <- BSgenome::installed.genomes()
-      if (genome_build == "hg38") {
-        bsgenome_name <- "BSgenome.Hsapiens.UCSC.hg38"
-      } else if (genome_build == "grch37") {
-        bsgenome_name <- "BSgenome.Hsapiens.UCSC.hg19"
-      } else {
-        stop(paste("unsupported genome:", genome_build))
-      }
-      if (bsgenome_name %in% installed) {
-        genome <- BSgenome::getBSgenome(bsgenome_name)
-        bsgenome_loaded <- TRUE
-      } else {
-        print(installed)
-        print(paste("Local genome not found and missing genome_build",
-                    bsgenome_name,
-                    "Supply a fastaPath for a local fasta file or",
-                    "install the missing BSGenome package and re-run"))
-      }
-    }
-  }else{
-    if(!file.exists(fasta_path)){
-      stop(paste("cannot find genome fasta file:",fasta_path))
-    }
-  }
-  # It checks for the presence of a local fastaPath
-  if (!bsgenome_loaded) {
-    # Create a reference to an indexed fasta file.
-    if (!file.exists(fasta_path)) {
-      stop("Failed to find the fasta file and no compatible BSgenome found")
-    }
-    fasta <- Rsamtools::FaFile(file = fasta_path)
-  }
   mut_noindel <- maf_df %>%
     filter(Variant_Type == "SNP")
 
@@ -176,30 +147,16 @@ mutation_hotspot_logo <- function(maf_df,
     Start_Position >= start
   ) %>%
     mutate(rel_start = Start_Position - start + 1)
-  if (bsgenome_loaded) {
-    if (genome_build == "grch37") {
-      chrom_pre <- paste0("chr", chrom)
-    } else {
-      chrom_pre <- chrom
-    }
-    context <- as.character(Rsamtools::getSeq(
-      genome,
-      chrom_pre,
-      start = start,
-      end = end
-    ))
-  } else {
-    context <- as.character(Rsamtools::getSeq(
-      fasta,
-      GenomicRanges::GRanges(
-        chrom,
-        IRanges(
-          start = start,
-          end = end
-        )
-      )
-    )) %>%
-      unname()
+  context <- GAMBLR.utils::get_reference_sequence(
+    chromosome   = chrom,
+    start        = start,
+    end          = end,
+    genome_build = genome_build,
+    fastaPath    = fasta_path
+  )
+  if (is.na(context)) {
+    stop(paste0("no reference sequence for ", chrom, ":", start, "-", end,
+                "; is that contig in the reference for ", genome_build, "?"))
   }
   if(!is.null(fasta_path)){
     some_mutations <- GAMBLR.utils::annotate_ssm_context(some_mutations,
