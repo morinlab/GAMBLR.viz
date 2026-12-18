@@ -2672,11 +2672,22 @@ make_prettyoncoplot <- function(
     )
   )
   if (plot_type == "simplify") {
-      #tell oncoprint how much space will be needed for gene names
-    if(missing(longest_label)){
-      oncoprint_args[["all_row_labels"]] = rownames(mat_input)
-    }else{
-      oncoprint_args[["all_row_labels"]] = longest_label
+    # tell oncoprint how much space will be needed for gene names. Without a
+    # longest_label there is nothing to reserve: oncoPrint already sizes the
+    # margin from the labels it is about to draw.
+    if(!missing(longest_label)){
+      if("all_row_labels" %in% names(formals(ComplexHeatmap::oncoPrint))){
+        oncoprint_args[["all_row_labels"]] = longest_label
+      }else{
+        # upstream ComplexHeatmap has no all_row_labels argument, so reserve
+        # the same width by padding the labels themselves
+        oncoprint_args[["row_labels"]] = pad_row_labels(
+          row_labels = row_labels,
+          longest_label = longest_label,
+          row_names_gp = oncoprint_args[["row_names_gp"]],
+          row_names_side = row_names_side
+        )
+      }
     }
 
     any_mut <- mat_input$Missense
@@ -2959,4 +2970,57 @@ make_prettyoncoplot <- function(
     heatmap_legend_side = legend_position,
     annotation_legend_side = legend_position
   ))
+}
+
+
+# Reserve a gene-name margin wider than the labels themselves need.
+#
+# The morinlab fork of ComplexHeatmap added an `all_row_labels` argument to
+# oncoPrint() for exactly this: it sizes the row-name margin from one set of
+# labels while drawing another, so several oncoplots stacked vertically can be
+# given a common margin. Upstream ComplexHeatmap sizes that margin from
+# `row_labels` alone, so the same margin is had by padding every label with
+# spaces on the side the labels are not anchored to. grid counts the padding
+# toward the text width, and oncoPrint justifies the names away from it, so the
+# names are drawn exactly where they were.
+pad_row_labels = function(row_labels,
+                          longest_label,
+                          row_names_gp,
+                          row_names_side = "left"){
+
+  text_width = function(x){
+    convertWidth(
+      ComplexHeatmap::max_text_width(x, gp = row_names_gp),
+      "mm",
+      valueOnly = TRUE
+    )
+  }
+
+  target = text_width(longest_label)
+  have = text_width(row_labels)
+  if(have >= target){
+    return(row_labels)
+  }
+
+  # oncoPrint right-justifies the names it draws on the left of the heatmap and
+  # left-justifies the ones it draws on the right
+  with_pad = function(n){
+    pad = strrep(" ", n)
+    if(row_names_side == "right"){
+      paste0(row_labels, pad)
+    }else{
+      paste0(pad, row_labels)
+    }
+  }
+
+  # the width of one space gets us most of the way there, but space widths are
+  # quantized, so top the estimate up a space at a time instead of trusting it
+  space = text_width(" ")
+  n = if(space > 0) max(0, floor((target - have) / space)) else 0
+  padded = with_pad(n)
+  while(n < 200 && text_width(padded) < target){
+    n = n + 1
+    padded = with_pad(n)
+  }
+  padded
 }
