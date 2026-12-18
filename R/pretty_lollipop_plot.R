@@ -75,7 +75,7 @@
 #' @return A list of plot and data objects (with `hotspot_track`, the track's
 #'   ggplot, when `hotspot_df` is given).
 #'
-#' @import dplyr ggplot2 ggrepel ggpubr GAMBLR.data
+#' @import dplyr ggplot2 ggrepel GAMBLR.data
 #' @export
 #'
 #' @examples
@@ -533,7 +533,7 @@ pretty_lollipop_plot <- function(
         heights <- if (!no_domain_mode) c(3, 1, hotspot_track_height(hotspot_track)) else c(3, hotspot_track_height(hotspot_track))
         combined_plot <- arrange_with_track(panels, heights, list(mutation_plot, hotspot_track))
     } else if (!no_domain_mode) {
-        combined_plot <- ggpubr::ggarrange(
+        combined_plot <- arrange_plots(
             mutation_plot,
             domain_plot,
             ncol = 1,
@@ -805,7 +805,7 @@ draw_mutation_plot <- function(
             range = point_size_range,
             guide = "none"
         )  +
-        ggpubr::theme_pubr() +
+        cowplot::theme_cowplot() +
         theme(
             plot.title = element_text(
                 hjust = 0.5,

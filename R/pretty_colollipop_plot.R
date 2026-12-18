@@ -541,13 +541,13 @@ pretty_colollipop_plot <- function(
         ylab(yaxis_labels[2])
 
     if (!is.null(domain_plot)) {
-        colollipop_plot <- ggpubr::ggarrange(
+        colollipop_plot <- arrange_plots(
             top_plot, domain_plot, bottom_plot,
             ncol = 1, align = "v", heights = c(3, 1, 3),
             common.legend = TRUE, legend = "right"
         )
     } else {
-        colollipop_plot <- ggpubr::ggarrange(
+        colollipop_plot <- arrange_plots(
             top_plot, bottom_plot,
             ncol = 1, align = "v", heights = c(1, 1),
             common.legend = TRUE, legend = "right"
@@ -583,9 +583,9 @@ pretty_colollipop_plot <- function(
         )
 
     # arrange colollipop plot and forest plot together one over the other
-        combine_lollipop_forest <- ggpubr::ggarrange(
+        combine_lollipop_forest <- arrange_plots(
             colollipop_plot, 
-            ggpubr::ggarrange(
+            arrange_plots(
                 forest_plot$forest + 
                     ggtitle(
                         paste0("Fisher's Exact Test P=", signif(forest_plot$fisher$p.value, 2), ", OR=", signif(forest_plot$fisher$estimate, 2) )

@@ -57,7 +57,7 @@
 #'
 #' @return A list with elements:
 #'   \describe{
-#'     \item{`plot`}{The assembled `ggpubr` figure.}
+#'     \item{`plot`}{The assembled `cowplot` figure.}
 #'     \item{`lollipop_list`}{Named list of [pretty_lollipop_plot()] outputs,
 #'       one per group.}
 #'     \item{`hotspot_track`}{The hotspot track (when `hotspot_df` is given).}
@@ -65,7 +65,7 @@
 #'       group's result), or `NULL` if domain data are unavailable.}
 #'   }
 #'
-#' @import dplyr ggplot2 ggpubr
+#' @import dplyr ggplot2
 #' @export
 stacked_lollipop_plot <- function(
     maf_list,
@@ -280,7 +280,7 @@ stacked_lollipop_plot <- function(
         stacked_plot <- arrange_with_track(c(all_plots, list(hotspot_track)),
                                            c(heights, hotspot_track_height(hotspot_track)),
                                            list(mutation_plots[[1]], hotspot_track))
-    } else stacked_plot <- ggpubr::ggarrange(
+    } else stacked_plot <- arrange_plots(
         plotlist      = all_plots,
         ncol          = 1,
         align         = "v",

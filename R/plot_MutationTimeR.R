@@ -6,7 +6,7 @@
 #' @param timed_cna Timed CNAs from `GAMBLR.results::get_timed_mutations`
 #' @param timed_ssm Timed SSMs from `GAMBLR.results::get_timed_mutations`
 #' @param verbose Set to TRUE for a chattier experience. Default is FALSE.
-#' @import ggplot2 dplyr ggpubr
+#' @import ggplot2 dplyr
 #' @export
 #' @return a named list containing two plot objects, `full` with the plot of
 #' all chromosomes and `minimal` with the plot of only chromosomes with timed CNAs.
@@ -259,20 +259,20 @@ plot_MutationTimeR <- function(this_sample_metadata,
                                   projection = projection,
                                   base_size = base_size,
                                   chrom_lengths = chrom_lengths)
-      p <- ggarrange(SSM_timing, CN_timing, CN_total, ncol = 1) %>%
-        annotate_figure(., top = text_grob(title, face = "bold", size = 12), fig.lab = sample_ids, fig.lab.pos = "top.left")
+      p <- arrange_plots(SSM_timing, CN_timing, CN_total, ncol = 1) %>%
+        annotate_fig(., title = title, label = sample_ids)
     } else if (all_ssm != all_chrom) {
       stop("all_ssm and all_chrom are not the same. Set both to either FALSE or TRUE.")
     } else if (dim(timed_cna %>% filter(!is.na(time)))[1] == 0) {
       title <- "No CNAs were timed"
-      p <- ggarrange(ggplot()) %>%
-        annotate_figure(., top = text_grob(title, face = "bold", size = 12), fig.lab = sample_ids, fig.lab.pos = "top.left")
+      p <- arrange_plots(ggplot()) %>%
+        annotate_fig(., title = title, label = sample_ids)
     } else {
       CN_total <- plot_total_CN(timed_cna, projection = projection, base_size = base_size, all_chrom = FALSE, chrom_lengths = chrom_lengths)
       CN_timing <- plot_timed_cna(timed_cna, projection = projection, base_size = base_size, all_chrom = FALSE, chrom_lengths = chrom_lengths)
       SSM_timing <- plot_timed_SSM(timed_ssm, timed_cna, all_ssm = FALSE, point_size = point_size, projection = projection, base_size = base_size, chrom_lengths = chrom_lengths)
-      p <- ggarrange(SSM_timing, CN_timing, CN_total, ncol = 1) %>%
-        annotate_figure(., top = text_grob(title, face = "bold", size = 12), fig.lab = sample_ids, fig.lab.pos = "top.left")
+      p <- arrange_plots(SSM_timing, CN_timing, CN_total, ncol = 1) %>%
+        annotate_fig(., title = title, label = sample_ids)
     }
 
     return(p)

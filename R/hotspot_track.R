@@ -100,13 +100,13 @@ hotspot_track_height <- function(track) 0.3 + 0.28 * attr(track, "n_lanes")
 # Panels stacked on one protein axis with the legends set beside them, so the panels align whatever legends they have
 arrange_with_track <- function(panels, heights, legend_plots) {
     strip <- function(p) p + theme(legend.position = "none")
-    column <- ggpubr::ggarrange(plotlist = lapply(panels, strip), ncol = 1, align = "v", heights = heights)
+    column <- arrange_plots(plotlist = lapply(panels, strip), ncol = 1, align = "v", heights = heights)
     legends <- Filter(Negate(is.null), lapply(legend_plots, function(p) {
         g <- tryCatch(suppressWarnings(cowplot::get_legend(p + theme(legend.position = "right"))),
                       error = function(e) NULL)
         if (is.null(g) || inherits(g, "zeroGrob")) NULL else g
     }))
     if (!length(legends)) return(column)
-    side <- ggpubr::ggarrange(plotlist = legends, ncol = 1)
-    ggpubr::ggarrange(column, side, ncol = 2, widths = c(5, 1))
+    side <- arrange_plots(plotlist = legends, ncol = 1)
+    arrange_plots(column, side, ncol = 2, widths = c(5, 1))
 }

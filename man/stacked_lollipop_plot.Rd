@@ -85,7 +85,7 @@ parameters above instead.}
 \value{
 A list with elements:
   \describe{
-    \item{`plot`}{The assembled `ggpubr` figure.}
+    \item{`plot`}{The assembled `cowplot` figure.}
     \item{`lollipop_list`}{Named list of [pretty_lollipop_plot()] outputs,
       one per group.}
     \item{`hotspot_track`}{The hotspot track (when `hotspot_df` is given).}
