@@ -63,8 +63,7 @@ Imports:
     survival,
     tibble,
     tidyr,
-    wordcloud,
-    wordcloud2
+    wordcloud
 Suggests:
     ggalluvial,
     ggforce,

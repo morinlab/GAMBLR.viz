@@ -1,8 +1,14 @@
 #' @title Gene Cloud Plot
 #'
-#' @description Make a word cloud of gene names from a MAF file based on mutation frequency.
+#' @description Deprecated. Make a word cloud of gene names from a MAF file based on
+#' mutation frequency.
 #'
-#' @details Create a wordcloud from an incoming MAF. Required parameter is `maf_df`.
+#' @details Deprecated and unmaintained. The wordcloud2 backend has been removed along with
+#' the dependency: wordcloud2 imports shiny, and so put an entire web-application framework
+#' into every GAMBLR.viz installation for this one plot. Rendering now always goes through
+#' the wordcloud package.
+#'
+#' Create a wordcloud from an incoming MAF. Required parameter is `maf_df`.
 #' Optional parameters are `these_genes`, `other_genes`, `these_genes_colour`, `other_genes_colour` and `colour_index`.
 #' If no genes are supplied when calling the function, this function will default to all lymphoma genes.
 #'
@@ -20,14 +26,14 @@
 #' in these_genes and a colour as the value
 #' @param return_genes Optionally request a vector of the genes in the plot. 
 #' Default is FALSE.
-#' @param wordcloud_version Specify whether you want to use the original
-#' wordcloud package or wordcloud2 (1 or 2)
-#' @param zoomout Increase or decrease to fit more or less of the words
-#' into view. Only works when wordcloud_version is 2. Default 1
+#' @param wordcloud_version Retained for compatibility and otherwise ignored. The wordcloud2
+#' backend has been removed; any value other than 1 warns and renders with wordcloud.
+#' @param zoomout Retained for compatibility and ignored; it only ever applied to the
+#' wordcloud2 backend.
 #'
 #' @return data frame with counts for each gene
 #'
-#' @import wordcloud wordcloud2 RColorBrewer dplyr
+#' @import wordcloud RColorBrewer dplyr
 #' @export
 #'
 #' @examples
@@ -39,9 +45,7 @@
 #'
 #'
 #' #build wordcloud
-#' prettyGeneCloud(maf_df = maf,
-#'                 wordcloud_version = 2,
-#'                 zoomout=0.3)
+#' prettyGeneCloud(maf_df = maf)
 #'
 prettyGeneCloud = function(maf_df,
                            these_genes,
@@ -50,9 +54,17 @@ prettyGeneCloud = function(maf_df,
                            other_genes_colour="#bc42f5",
                            colour_index,
                            return_genes = FALSE,
-                           wordcloud_version = 2,
+                           wordcloud_version = 1,
                            zoomout = 1,
                            fontFamily = "Arial"){
+  .Deprecated(msg = paste(
+    "prettyGeneCloud() is deprecated and unmaintained. Its HTML-widget backend has been",
+    "removed along with the dependency; rendering goes through the wordcloud package."
+  ))
+  if(!identical(as.numeric(wordcloud_version), 1)){
+    warning("the HTML-widget backend has been removed; rendering with the wordcloud package",
+            call. = FALSE)
+  }
   if(missing(these_genes)){
     these_genes = filter(GAMBLR.data::lymphoma_genes,
                          DLBCL_Tier ==1 | FL_Tier == 1 | BL_Tier == 1) %>%
@@ -73,24 +85,6 @@ prettyGeneCloud = function(maf_df,
     slice_head() %>% ungroup() %>% group_by(Hugo_Symbol) %>% tally()
   these_genes_unique = group_by(these_genes_maf,Hugo_Symbol,Tumor_Sample_Barcode) %>%
     slice_head() %>% ungroup() %>% group_by(Hugo_Symbol) %>% tally()
-  make_wordcloud2 = function(genes,
-                             frequencies,
-                             colours,
-                             ordered.colors,
-                             scaling,
-                             random.order,
-                             zoomout,
-                             fontFamily){
-    gene_df = data.frame(word=genes,freq=frequencies,
-                        colour = sample(colours,
-                        length(genes),replace=T))
-    gene_df = arrange(gene_df,desc(freq))
-    wc = wordcloud2::wordcloud2(gene_df,
-                          color=gene_df$colour,
-                          size=zoomout,
-                          fontFamily=fontFamily)
-    return(wc)
-  }
   if(!missing(other_genes)){
     #assign a colour to each gene list
     these_genes_unique = these_genes_unique %>%
@@ -98,12 +92,12 @@ prettyGeneCloud = function(maf_df,
                              these_genes_colour,
                              other_genes_colour)) %>% 
       arrange(dplyr::desc(n))
-    if(wordcloud_version == 1){
-          wc = wordcloud::wordcloud(these_genes_unique$Hugo_Symbol,
-                              these_genes_unique$n,colors=these_genes_unique$this_col,
-                              ordered.colors = T,
-                              scale=c(8,0.3),random.order = F)
-    }
+    # This branch previously had no version-2 case, so the old default of 2 left wc unassigned
+    # and the function died at return(wc) with "object 'wc' not found".
+    wc = wordcloud::wordcloud(these_genes_unique$Hugo_Symbol,
+                        these_genes_unique$n,colors=these_genes_unique$this_col,
+                        ordered.colors = T,
+                        scale=c(8,0.3),random.order = F)
 
   }else{
     if(!missing(colour_index)){
@@ -113,35 +107,15 @@ prettyGeneCloud = function(maf_df,
       }
       these_genes_unique$color=colour_index[these_genes_unique$Hugo_Symbol]
       #make cloud with the user-specified colours mapped to the genes
-      if(wordcloud_version == 1){
-        wc = wordcloud::wordcloud(these_genes_unique$Hugo_Symbol,
-                          these_genes_unique$n,
-                          random.order=F,
-                          ordered.colors=T,
-                          colors=these_genes_unique$color)
-      }else if(wordcloud_version == 2){
-         wc = make_wordcloud2(these_genes_unique$Hugo_Symbol,
-                          these_genes_unique$n,
-                          random.order=F,
-                          ordered.colors=T,
-                          colours=these_genes_unique$color,
-                          zoomout=zoomout,
-                          fontFamily=fontFamily)
-      }
+      wc = wordcloud::wordcloud(these_genes_unique$Hugo_Symbol,
+                        these_genes_unique$n,
+                        random.order=F,
+                        ordered.colors=T,
+                        colors=these_genes_unique$color)
     }else{
-      if(wordcloud_version == 1){
-        wc = wordcloud::wordcloud(these_genes_unique$Hugo_Symbol,
-                                  these_genes_unique$n,random.color=TRUE,
-                                  colors=RColorBrewer::brewer.pal(8,"Set2"))
-      }else if(wordcloud_version == 2){
-         wc = make_wordcloud2(these_genes_unique$Hugo_Symbol,
-                          these_genes_unique$n,
-                          random.order=F,
-                          ordered.colors=T,
-                          colours=RColorBrewer::brewer.pal(8,"Set2"),
-                          zoomout=zoomout,
-                          fontFamily=fontFamily)
-      }
+      wc = wordcloud::wordcloud(these_genes_unique$Hugo_Symbol,
+                                these_genes_unique$n,random.color=TRUE,
+                                colors=RColorBrewer::brewer.pal(8,"Set2"))
     }
   }
   these_genes_unique = arrange(these_genes_unique,n)

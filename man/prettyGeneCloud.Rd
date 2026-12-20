@@ -12,7 +12,7 @@ prettyGeneCloud(
   other_genes_colour = "#bc42f5",
   colour_index,
   return_genes = FALSE,
-  wordcloud_version = 2,
+  wordcloud_version = 1,
   zoomout = 1,
   fontFamily = "Arial"
 )
@@ -39,19 +39,25 @@ in these_genes and a colour as the value}
 \item{return_genes}{Optionally request a vector of the genes in the plot. 
 Default is FALSE.}
 
-\item{wordcloud_version}{Specify whether you want to use the original
-wordcloud package or wordcloud2 (1 or 2)}
+\item{wordcloud_version}{Retained for compatibility and otherwise ignored. The wordcloud2
+backend has been removed; any value other than 1 warns and renders with wordcloud.}
 
-\item{zoomout}{Increase or decrease to fit more or less of the words
-into view. Only works when wordcloud_version is 2. Default 1}
+\item{zoomout}{Retained for compatibility and ignored; it only ever applied to the
+wordcloud2 backend.}
 }
 \value{
 data frame with counts for each gene
 }
 \description{
-Make a word cloud of gene names from a MAF file based on mutation frequency.
+Deprecated. Make a word cloud of gene names from a MAF file based on
+mutation frequency.
 }
 \details{
+Deprecated and unmaintained. The wordcloud2 backend has been removed along with
+the dependency: wordcloud2 imports shiny, and so put an entire web-application framework
+into every GAMBLR.viz installation for this one plot. Rendering now always goes through
+the wordcloud package.
+
 Create a wordcloud from an incoming MAF. Required parameter is `maf_df`.
 Optional parameters are `these_genes`, `other_genes`, `these_genes_colour`, `other_genes_colour` and `colour_index`.
 If no genes are supplied when calling the function, this function will default to all lymphoma genes.
@@ -65,8 +71,6 @@ maf = GAMBLR.open::get_coding_ssm(these_samples_metadata = cell_line_meta)
 
 
 #build wordcloud
-prettyGeneCloud(maf_df = maf,
-                wordcloud_version = 2,
-                zoomout=0.3)
+prettyGeneCloud(maf_df = maf)
 
 }
