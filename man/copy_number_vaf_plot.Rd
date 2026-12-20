@@ -6,18 +6,25 @@
 \usage{
 copy_number_vaf_plot(
   this_sample_id,
+  maf_data,
+  seg_data,
+  these_samples_metadata,
   just_segments = FALSE,
   coding_only = FALSE,
   one_chrom,
   genes_to_label,
-  this_seq_type = "genome",
-  from_flatfile = TRUE,
-  use_augmented_maf = TRUE,
   add_chr_prefix = FALSE
 )
 }
 \arguments{
 \item{this_sample_id}{The sample_id for the sample to plot.}
+
+\item{maf_data}{Required. A maf_data object (e.g. from `get_ssm_by_samples()`) containing this sample's mutations.}
+
+\item{seg_data}{Required. A seg_data object (e.g. from `get_cn_segments()`) containing this sample's copy number segments,
+in the same genome build as `maf_data`.}
+
+\item{these_samples_metadata}{Required. Metadata with a row for `this_sample_id`.}
 
 \item{just_segments}{Specify whether only the segments will be plotted (instead of mutation VAF). Default is FALSE.}
 
@@ -26,12 +33,6 @@ copy_number_vaf_plot(
 \item{one_chrom}{Subset plot to one chromosome.}
 
 \item{genes_to_label}{Optional. Provide a vector of genes to label (if mutated). Can only be used with coding_only (see above).}
-
-\item{this_seq_type}{Seq type for returned CN segments. One of "genome" (default) or "capture".}
-
-\item{from_flatfile}{If set to true the function will use flatfiles instead of the database.}
-
-\item{use_augmented_maf}{Boolean statement if to use augmented maf, default is TRUE.}
 
 \item{add_chr_prefix}{If TRUE, "chr" prefix will be added to chr column. Default is FALSE.}
 }
@@ -42,18 +43,29 @@ Nothing
 Create a genome-wide copy number plot for one sample and (optionally) display mutation VAF.
 }
 \details{
-This function takes a sample ID and internally calls [GAMBLR::assign_cn_to_ssm] to get copy number segments for plotting.
-This plot is visualizing mutation VAFs per default, this can be turned off with setting `just_segments` to TRUE.
-This only plots the segments. The user can also restrict the plotted segments to coding regions. To do so, set `coding_only= TRUE`,
-and then specify the genes of interest (coding regions) with the `genes_to_label` (vector of genes).
+This function plots copy number segments for one sample and, by default, the VAF of its
+mutations coloured by the copy number state they fall in. The data are not retrieved internally:
+supply `maf_data`, `seg_data` and `these_samples_metadata` (e.g. from the accessors in GAMBLR.results or
+GAMBLR.open). The copy number state of each mutation is assigned with `assign_cn_to_ssm()`.
+Set `just_segments` to TRUE to plot only the segments. To restrict to coding mutations set
+`coding_only = TRUE`, optionally with genes to label in `genes_to_label`.
 }
 \examples{
 \dontrun{
+meta = get_gambl_metadata() \%>\% dplyr::filter(sample_id == "DOHH-2")
+maf = get_ssm_by_samples(these_samples_metadata = meta)
+seg = get_cn_segments(these_samples_metadata = meta)
 #build plot
-copy_number_vaf_plot(this_sample_id = "DOHH-2")
+copy_number_vaf_plot(this_sample_id = "DOHH-2",
+                     maf_data = maf,
+                     seg_data = seg,
+                     these_samples_metadata = meta)
 
 #coding only
 copy_number_vaf_plot(this_sample_id = "DOHH-2",
+                     maf_data = maf,
+                     seg_data = seg,
+                     these_samples_metadata = meta,
                      coding_only = TRUE)
 }
 

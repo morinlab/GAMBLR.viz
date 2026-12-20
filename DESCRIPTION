@@ -1,7 +1,7 @@
 Type: Package
 Package: GAMBLR.viz
 Title: Make Plots for Genomic Analysis of Mature B-cell Lymphomas in R
-Version: 1.3
+Version: 1.3.1
 Authors@R:
     c(
         person(given = "Ryan",
@@ -36,7 +36,6 @@ Depends:
 VignetteBuilder:
     quarto
 Imports:
-    BSgenome,
     circlize,
     ComplexHeatmap,
     cowplot,
@@ -48,25 +47,27 @@ Imports:
     GenomicRanges,
     ggbeeswarm,
     ggcorrplot,
-    ggExtra,
     ggplot2,
-    ggpubr,
     ggrepel,
     ggseqlogo,
+    grid,
+    gridExtra,
     IRanges,
     magrittr,
     parallel,
     purrr,
     RColorBrewer,
     readr,
-    Rsamtools,
     S4Vectors,
     stringr,
+    survival,
     tibble,
     tidyr,
-    wordcloud,
-    wordcloud2
+    wordcloud
 Suggests:
+    ggalluvial,
+    ggforce,
+    igraph,
     GAMBLR.results (>= 1.3),
     GAMBLR.open (>= 1.1),
     quarto
@@ -74,8 +75,8 @@ Remotes:
     morinlab/GAMBLR.data,
     morinlab/GAMBLR.helpers,
     morinlab/GAMBLR.utils,
-    morinlab/GAMBLR.open,
-    morinlab/ComplexHeatmap
+    morinlab/GAMBLR.open
 Encoding: UTF-8
 LazyData: true
 Config/roxygen2/version: 8.1.0
+RoxygenNote: 7.3.3

@@ -33,7 +33,10 @@ pretty_lollipop_plot(
   limit_driver_regions = NULL,
   region_df = NULL,
   coef_limits = NULL,
-  protein_length_min = NULL
+  protein_length_min = NULL,
+  hotspot_df = NULL,
+  hotspot_colours = NULL,
+  max_hotspot_lanes = 8
 )
 }
 \arguments{
@@ -113,9 +116,28 @@ this function once per group (e.g. from [stacked_lollipop_plot()] or
 [pretty_colollipop_plot()]). Passing the maximum observed position across
 *all* groups here keeps the x-axis range consistent across panels.
 Ignored when a domain reference is available. Default `NULL`.}
+
+\item{hotspot_df}{Optional data frame of hotspots to draw as a track under
+the protein domains: one row per hotspot residue, with columns `hotspot`
+(its name), `residue` (amino acid position, on the same transcript as
+`maf_df`), and optionally `status` (e.g. "Known hotspot (literature)",
+"Curated", "Called"; sets the colour) and `label` (shown once per
+hotspot). A hotspot's residues need not be contiguous: each gets a tick,
+joined by a thin line. When given and neither `labelPos` nor `labelHGVSp`
+is, the lollipop labels are the most common protein change in each
+hotspot. Default `NULL` (no track).}
+
+\item{hotspot_colours}{Optional named vector of colours for the `status`
+values of `hotspot_df`. Default: blue, vermilion and grey for "Known
+hotspot (literature)", "Curated" and "Called".}
+
+\item{max_hotspot_lanes}{Most lanes in the hotspot track; beyond that, the
+hotspots with the most residues are drawn and the rest counted in a
+caption. Default 8.}
 }
 \value{
-A list of plot and data objects.
+A list of plot and data objects (with `hotspot_track`, the track's
+  ggplot, when `hotspot_df` is given).
 }
 \description{
 Generates a visually appealing lollipop plot.

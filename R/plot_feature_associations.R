@@ -137,7 +137,6 @@
 #' arranged side-by-side with a single shared bar plot on the right.
 #'
 #' @import dplyr ggplot2 tidyr GAMBLR.helpers
-#' @rawNamespace import(ggpubr, except = "get_legend")
 #' @export
 #'
 #' @examples
@@ -582,7 +581,7 @@ plot_feature_associations = function(results,
     forests_no_legend = lapply(forests,
       function(f) f + ggplot2::theme(legend.position = "none"))
     if (!is.null(bar_shared)) {
-      top_row = ggpubr::ggarrange(
+      top_row = arrange_plots(
         plotlist = c(forests_no_legend,
                      list(bar_shared + ggplot2::theme(legend.position = "none"))),
         nrow     = 1,
@@ -590,12 +589,12 @@ plot_feature_associations = function(results,
         align    = "h"
       )
       if (show_legend) {
-        bar_legend = ggpubr::get_legend(
+        bar_legend = cowplot::get_legend(
           bar_shared + ggplot2::theme(legend.position = "bottom")
         )
-        split_plots$combined = ggpubr::ggarrange(
+        split_plots$combined = arrange_plots(
           top_row,
-          ggpubr::as_ggplot(bar_legend),
+          cowplot::ggdraw(bar_legend),
           nrow    = 2,
           heights = c(20, 2)
         )
@@ -603,7 +602,7 @@ plot_feature_associations = function(results,
         split_plots$combined = top_row
       }
     } else {
-      split_plots$combined = ggpubr::ggarrange(
+      split_plots$combined = arrange_plots(
         plotlist = forests_no_legend,
         nrow     = 1,
         align    = "h"
@@ -822,7 +821,7 @@ plot_feature_associations = function(results,
       # Bar Group colours are identical to forest Enriched-in colours so the
       # bar legend is redundant. Use the forest legend as the common legend
       # placed at the bottom of the arranged figure.
-      arranged = ggpubr::ggarrange(
+      arranged = arrange_plots(
         forest,
         bar + ggplot2::theme(legend.position = "none"),
         widths        = c(1, 0.6),
@@ -831,7 +830,7 @@ plot_feature_associations = function(results,
         align         = "h"
       )
     } else {
-      arranged = ggpubr::ggarrange(
+      arranged = arrange_plots(
         forest, bar,
         widths = c(1, 0.6),
         common.legend = show_legend,

@@ -184,8 +184,9 @@
 #' column name that will replace the default bar plot. The incidence
 #' of mutations in patients will be shown as a grouped bar chart
 #' with a bar for each different value of right_anno_column e.g. "pathology"
-#' @param coloured_genes Specify any genes whose labels you
-#' want to be coloured red instead of the default black.
+#' @param coloured_genes Genes whose labels are coloured instead of the default
+#' black: an unnamed vector of genes (red), or a named vector of colours with
+#' genes as names (e.g. each gene in the colour of the class it belongs to).
 #' @param hide_right_annotations Set to TRUE to hide the right
 #' annotations.
 #' @param genesForClustering Optionally specify a subset of genes
@@ -194,6 +195,45 @@
 #' @param right_anno_width Width of the right annotation column.
 #' (optional)
 #' @param hide_gene_names Set to TRUE to hide gene names.
+#' @param alluvial_columns Optional: two or more columns of
+#' `these_samples_metadata` holding sample classifications (e.g.
+#' `c("LymphGen", "DLBCLone", "DLBClass")`), listed top to bottom. A stacked
+#' alluvial of them is drawn above the oncoplot as part of its top annotation:
+#' one bar per column, with each sample's class, and ribbons joining each
+#' sample's place on neighbouring bars. The samples follow the alluvial: sorted
+#' by the class of the last column (the bar next to the oncoplot), then, within
+#' each class, by the other columns from the bottom up (see `alluvial_sort`).
+#' The last bar is in the oncoplot's column order; each bar above orders its
+#' samples by its own class, then by their class and place on the bar below, so
+#' that ribbons from one class run together. Sets `keepSampleOrder = TRUE`;
+#' can't be combined with `splitColumnName`, `sortByColumns`, `sortByGenes` or
+#' `cluster_cols`. Class colours come from `custom_colours[[column]]`, then
+#' GAMBL colours.
+#' @param alluvial_class_order Order of the classes, on every bar (left to
+#' right) and for sorting. Default `c("BN2", "EZB", "ST2", "MCD", "N1", "A53",
+#' "C2", "Composite")`, then any other classes alphabetically, then "Other" and
+#' NA.
+#' @param alluvial_equivalents Optional named vector mapping class labels of
+#' different columns onto one class, for matching and ordering (e.g.
+#' `c(C1 = "BN2", C3 = "EZB", C4 = "ST2", C5 = "MCD")` when one column holds
+#' DLBClass clusters and another LymphGen classes). Labels and colours are
+#' unchanged.
+#' @param alluvial_sort How samples are ordered by each column above the last,
+#' within the classes of the columns below it: "class" (default; samples whose
+#' class matches the last column's first, then the other classes in order) or
+#' "frequency" (the classes shared by most samples within the block first). One
+#' value for all, or one per column above the last (top to bottom).
+#' @param alluvial_tiebreak Optional numeric column of `these_samples_metadata`
+#' that orders samples last, within the blocks set by `alluvial_columns`,
+#' highest first (e.g. an aneuploidy score). Missing values go last.
+#' @param alluvial_height Height of the alluvial in cm. Default 4.
+#' @param alluvial_consistency Set to TRUE to add a metadata track
+#' "alluvial_consistency": "consistent" when every other column has the same
+#' class as the last, "inconsistent" when none does, "semi-consistent"
+#' otherwise. Default FALSE.
+#' @param alluvial_ribbon_colour Colour each ribbon by the class on the bar
+#' above it ("upper", default) or below it ("lower"), or give one of
+#' `alluvial_columns` to colour every ribbon by that column's class.
 #' @return By default, nothing unless return_inputs is specified,
 #' in which case it returns a named list that contains different
 #' things depending on how the function was run
@@ -542,7 +582,15 @@ prettyOncoplot <- function(maf_df, # nolint: object_name_linter.
                            annotation_name_fontsize = 1,
                            axis_font_size = 5,
                            right_anno_width = 2,
-                           hide_gene_names = FALSE) {
+                           hide_gene_names = FALSE,
+                           alluvial_columns = NULL,
+                           alluvial_class_order = NULL,
+                           alluvial_equivalents = NULL,
+                           alluvial_height = 4,
+                           alluvial_consistency = FALSE,
+                           alluvial_ribbon_colour = "upper",
+                           alluvial_sort = "class",
+                           alluvial_tiebreak = NULL) {
   all_args <- mget(names(formals()),             # the formal names
                    sys.frame(sys.nframe()),      # the current call frame
                    inherits = FALSE)             # don’t look up the stack
@@ -582,6 +630,33 @@ prettyOncoplot <- function(maf_df, # nolint: object_name_linter.
   }
   if (!missing(split_columns_kmeans) && !missing(splitColumnName)) {
     stop("split_columns_kmeans and splitColumnName are incompatible. Use one or the other")
+  }
+  # alluvial_columns: order the samples to follow a stacked alluvial drawn above the oncoplot (see Details)
+  if (!is.null(alluvial_columns)) {
+    absent <- setdiff(c(alluvial_columns, alluvial_tiebreak), colnames(these_samples_metadata))
+    if (length(absent) > 0) {
+      stop("alluvial_columns not in these_samples_metadata: ", paste(absent, collapse = ", "))
+    }
+    if (!missing(splitColumnName) || !missing(sortByColumns) || !missing(sortByGenes) || isTRUE(cluster_cols)) {
+      stop("alluvial_columns sets the sample order itself, so it can't be combined with splitColumnName, ",
+           "sortByColumns, sortByGenes or cluster_cols")
+    }
+    these_samples_metadata <- these_samples_metadata[.alluvial_sample_order(
+      these_samples_metadata, alluvial_columns, alluvial_class_order, alluvial_equivalents, alluvial_sort,
+      alluvial_tiebreak
+    ), , drop = FALSE]
+    keepSampleOrder <- TRUE
+    if (alluvial_consistency) {
+      these_samples_metadata$alluvial_consistency <- .alluvial_consistency(
+        these_samples_metadata, alluvial_columns, alluvial_equivalents
+      )
+      metadataColumns <- c(if (missing(metadataColumns)) "pathology" else metadataColumns, "alluvial_consistency")
+      if (is.null(custom_colours)) custom_colours <- list()
+      if (is.null(custom_colours[["alluvial_consistency"]])) {
+        custom_colours[["alluvial_consistency"]] <- c(consistent = "#525252", `semi-consistent` = "#a3a3a3",
+                                                      inconsistent = "#e6e6e6")
+      }
+    }
   }
   if (missing(maf_df)) {
     stop("You must provide maf data frame.")
@@ -652,13 +727,12 @@ prettyOncoplot <- function(maf_df, # nolint: object_name_linter.
     if (verbose) {
       print("Generating maf_df_noncoding")
     }
-    nc <- data.frame(t(data.frame(include_noncoding))) %>%
-      rownames_to_column("Hugo_Symbol") %>%
-      pivot_longer(-Hugo_Symbol) %>%
-      dplyr::select(
-        Hugo_Symbol,
-        Variant_Classification = value
-      )
+    # one row per gene x class; genes may list different numbers of classes
+    nc <- data.frame(
+      Hugo_Symbol = rep(names(include_noncoding), lengths(include_noncoding)),
+      Variant_Classification = as.character(unlist(include_noncoding,
+                                                   use.names = FALSE))
+    )
     maf_df_noncoding <- inner_join(maf_df, nc)
     if (verbose) {
       print(nc)
@@ -931,7 +1005,15 @@ prettyOncoplot <- function(maf_df, # nolint: object_name_linter.
     message("Defaulting to show pathology")
     metadataColumns <- c("pathology") # nolint: object_name_linter.
   }
-  if (!missing(numericMetadataColumns)) {
+  # An explicit NULL (or an empty vector) means "no numeric columns", the same
+  # as not supplying the argument at all. missing() can't express that, and it
+  # stops being TRUE once the variable is assigned to, so track it separately.
+  has_numeric <- !missing(numericMetadataColumns) &&
+    length(numericMetadataColumns) > 0
+  if (!has_numeric) {
+    numericMetadataColumns <- character(0) # nolint: object_name_linter.
+  }
+  if (has_numeric) {
     message("Regular and numeric metadata will be plotted as numeric")
     metadataColumns <- metadataColumns[!metadataColumns %in%
       numericMetadataColumns]
@@ -1602,16 +1684,13 @@ prettyOncoplot <- function(maf_df, # nolint: object_name_linter.
     print(length(patients_kept))
   }
   if (length(expressionColumns)) {
-    if (missing(numericMetadataColumns)) {
-      numericMetadataColumns <- expressionColumns # nolint: object_name_linter.
-    } else {
-      numericMetadataColumns <- c( # nolint: object_name_linter.
-        numericMetadataColumns,
-        expressionColumns
-      )
-    }
+    numericMetadataColumns <- c( # nolint: object_name_linter.
+      numericMetadataColumns,
+      expressionColumns
+    )
+    has_numeric <- TRUE
   }
-  if (!missing(numericMetadataColumns)) {
+  if (has_numeric) {
     metadata_df <- dplyr::filter(these_samples_metadata, sample_id %in%
       patients_kept) %>%
       # a sample can legitimately have more than one row here (e.g. both a
@@ -1722,7 +1801,7 @@ prettyOncoplot <- function(maf_df, # nolint: object_name_linter.
     if (annotation %in% c("HotSpot", "hot_spot")) {
       next
     }
-    if (!missing(numericMetadataColumns)) {
+    if (has_numeric) {
       if (annotation %in% numericMetadataColumns) {
         next
       }
@@ -2224,7 +2303,7 @@ prettyOncoplot <- function(maf_df, # nolint: object_name_linter.
     mutate_if(is.factor, as.character) %>%
     replace(is.na(.), "NA")
   for (column in colnames(metadata_df)) {
-    if (missing(numericMetadataColumns)) {
+    if (!has_numeric) {
       remaining <- unique(metadata_df[column]) %>%
         pull()
       colours[[column]] <- (colours[column] %>%
@@ -2257,6 +2336,23 @@ prettyOncoplot <- function(maf_df, # nolint: object_name_linter.
     message("calling make_prettyoncoplot()")
   }
 
+  alluvial_anno <- NULL
+  if (!is.null(alluvial_columns)) {
+    mat_cols <- if (is.list(mat_input) && !is.data.frame(mat_input)) colnames(mat_input[[1]]) else colnames(mat_input)
+    allu_meta <- as.data.frame(these_samples_metadata)
+    allu_values <- allu_meta[match(mat_cols, allu_meta$sample_id), alluvial_columns, drop = FALSE]
+    allu_pal <- GAMBLR.helpers::get_gambl_colours()
+    allu_pal <- allu_pal[!duplicated(names(allu_pal))]
+    allu_colours <- lapply(setNames(alluvial_columns, alluvial_columns), function(a) {
+      pal <- c(if (!is.null(custom_colours[[a]])) custom_colours[[a]], allu_pal)
+      pal[!duplicated(names(pal))]
+    })
+    alluvial_anno <- .alluvial_annotation(allu_values, allu_colours,
+      class_order = alluvial_class_order, equivalents = alluvial_equivalents,
+      height = alluvial_height, ribbon_colour = alluvial_ribbon_colour,
+      axis_label_fontsize = metadataBarFontsize + 1
+    )
+  }
   returned <- make_prettyoncoplot(
     mat_input,
     metadata_df,
@@ -2320,6 +2416,7 @@ prettyOncoplot <- function(maf_df, # nolint: object_name_linter.
     genesForClustering = genesForClustering,
     annotation_name_fontsize = annotation_name_fontsize,
     include_noncoding = include_noncoding,
+    alluvial_anno = alluvial_anno,
     overlay_legend = overlay_legend
   )
   if (return_inputs) {
@@ -2384,6 +2481,7 @@ make_prettyoncoplot <- function(
     genesForClustering,
     annotation_name_fontsize,
     include_noncoding,
+    alluvial_anno = NULL,
     overlay_legend = character(0)) {
   validate_mutation_colours <- function(mat_input, col, plot_type) {
     classes_without_colours <- c("coverage", "BL", "FL", "DLBCL")
@@ -2428,6 +2526,13 @@ make_prettyoncoplot <- function(
     if ("coverage" %in% names(mat_input)) at <- c(at, "coverage")
     overlay_at <- grep("^Overlay_", names(mat_input), value = TRUE)
     at_labels <- c(at, sub("^Overlay_", "", overlay_at))
+    # the "Silent" layer holds the include_noncoding classes: name it after them (synonymous mutations, non-coding
+    # mutations such as 3'UTR, or both)
+    if ("Silent" %in% at && !is.null(include_noncoding) && length(include_noncoding) > 0) {
+      nc_classes <- unique(unlist(include_noncoding))
+      at_labels[at_labels == "Silent"] <- if (all(nc_classes == "Silent")) "Silent" else
+        if (!"Silent" %in% nc_classes) "Non-coding" else "Silent/non-coding"
+    }
     at <- c(at, overlay_at)
 
     heatmap_legend_param <- list(
@@ -2527,7 +2632,13 @@ make_prettyoncoplot <- function(
   row_labels = rownames(mat_input[[1]])
   gene_label_colour = setNames(rep("black",length(row_labels)),row_labels)
   if(!missing(coloured_genes)){
-    gene_label_colour[coloured_genes] = "red"
+    # a named vector gives each gene its own label colour (gene = colour); unnamed, the genes are red
+    if(!is.null(names(coloured_genes))){
+      cg = coloured_genes[names(coloured_genes) %in% names(gene_label_colour)]
+      gene_label_colour[names(cg)] = unname(cg)
+    }else{
+      gene_label_colour[coloured_genes] = "red"
+    }
     oncoprint_args[['row_names_gp']] =  gpar(fontsize = fontSizeGene, col = gene_label_colour)
   }else{
     oncoprint_args[['row_names_gp']] =  gpar(fontsize = fontSizeGene)
@@ -2563,11 +2674,22 @@ make_prettyoncoplot <- function(
     )
   )
   if (plot_type == "simplify") {
-      #tell oncoprint how much space will be needed for gene names
-    if(missing(longest_label)){
-      oncoprint_args[["all_row_labels"]] = rownames(mat_input)
-    }else{
-      oncoprint_args[["all_row_labels"]] = longest_label
+    # tell oncoprint how much space will be needed for gene names. Without a
+    # longest_label there is nothing to reserve: oncoPrint already sizes the
+    # margin from the labels it is about to draw.
+    if(!missing(longest_label)){
+      if("all_row_labels" %in% names(formals(ComplexHeatmap::oncoPrint))){
+        oncoprint_args[["all_row_labels"]] = longest_label
+      }else{
+        # upstream ComplexHeatmap has no all_row_labels argument, so reserve
+        # the same width by padding the labels themselves
+        oncoprint_args[["row_labels"]] = pad_row_labels(
+          row_labels = row_labels,
+          longest_label = longest_label,
+          row_names_gp = oncoprint_args[["row_names_gp"]],
+          row_names_side = row_names_side
+        )
+      }
     }
 
     any_mut <- mat_input$Missense
@@ -2787,6 +2909,11 @@ make_prettyoncoplot <- function(
   } else {
     oncoprint_args[["top_annotation"]] <- colanno
   }
+  # the stacked alluvial (alluvial_columns) goes on top of everything else above the matrix
+  if (!is.null(alluvial_anno)) {
+    oncoprint_args[["top_annotation"]] <- if (is.null(oncoprint_args[["top_annotation"]])) alluvial_anno else
+      c(alluvial_anno, oncoprint_args[["top_annotation"]])
+  }
   if (cluster_oncoplot_rows) {
     oncoprint_args[["cluster_rows"]] <- row_dend
   } else {
@@ -2845,4 +2972,57 @@ make_prettyoncoplot <- function(
     heatmap_legend_side = legend_position,
     annotation_legend_side = legend_position
   ))
+}
+
+
+# Reserve a gene-name margin wider than the labels themselves need.
+#
+# The morinlab fork of ComplexHeatmap added an `all_row_labels` argument to
+# oncoPrint() for exactly this: it sizes the row-name margin from one set of
+# labels while drawing another, so several oncoplots stacked vertically can be
+# given a common margin. Upstream ComplexHeatmap sizes that margin from
+# `row_labels` alone, so the same margin is had by padding every label with
+# spaces on the side the labels are not anchored to. grid counts the padding
+# toward the text width, and oncoPrint justifies the names away from it, so the
+# names are drawn exactly where they were.
+pad_row_labels = function(row_labels,
+                          longest_label,
+                          row_names_gp,
+                          row_names_side = "left"){
+
+  text_width = function(x){
+    convertWidth(
+      ComplexHeatmap::max_text_width(x, gp = row_names_gp),
+      "mm",
+      valueOnly = TRUE
+    )
+  }
+
+  target = text_width(longest_label)
+  have = text_width(row_labels)
+  if(have >= target){
+    return(row_labels)
+  }
+
+  # oncoPrint right-justifies the names it draws on the left of the heatmap and
+  # left-justifies the ones it draws on the right
+  with_pad = function(n){
+    pad = strrep(" ", n)
+    if(row_names_side == "right"){
+      paste0(row_labels, pad)
+    }else{
+      paste0(pad, row_labels)
+    }
+  }
+
+  # the width of one space gets us most of the way there, but space widths are
+  # quantized, so top the estimate up a space at a time instead of trusting it
+  space = text_width(" ")
+  n = if(space > 0) max(0, floor((target - have) / space)) else 0
+  padded = with_pad(n)
+  while(n < 200 && text_width(padded) < target){
+    n = n + 1
+    padded = with_pad(n)
+  }
+  padded
 }

@@ -22,9 +22,13 @@ plot_ssm_density(
   split_by = NULL,
   split_order = NULL,
   ssm_samples = NULL,
+  covered_regions = NULL,
+  uncovered_label = "no mutation data",
   measure = "patients",
   colour_by = NULL,
   max_classes = 8,
+  class_labels = NULL,
+  class_order = NULL,
   outliers = "gap",
   outlier_ratio = 3,
   outlier_k = 1.5,
@@ -100,11 +104,29 @@ denominator). Default: the samples in `these_samples_metadata` with
 `GAMBLR.results::get_data_by_region`), otherwise all of them. See
 Details.}
 
+\item{covered_regions}{Optional regions the mutation data cover, e.g. the
+targets of a panel, or the regions a bundled data set stores all mutations
+for: a data frame with chrom, start and end columns, or "chr:start-end"
+strings. The rest of the window is shaded on every panel (with a caption),
+so an empty stretch isn't read as one without mutations. Default NULL
+(everything covered).}
+
+\item{uncovered_label}{The caption for the shaded parts: "Shaded: " and
+this. Default "no mutation data".}
+
 \item{measure}{"patients" (default), "samples" or "mutations".}
 
-\item{colour_by}{Optional class to stack by. See Details.}
+\item{colour_by}{Optional class to stack by: "coding", "substitution",
+"aid", or a column. See Details.}
 
 \item{max_classes}{Most classes shown; the rest are "other". Default 8.}
+
+\item{class_labels}{Optional named vector renaming classes in the legend,
+e.g. `c(SITE = "AID hotspot", MOTIF = "in motif", "FALSE" = "outside")`.
+Applied before `class_order` and `class_colours`, which use the new names.}
+
+\item{class_order}{Optional class names in the order to stack and list
+them (others follow, most common first). Default: most common first.}
 
 \item{outliers}{How samples with outlying numbers of events (e.g. a
 hypermutated sample, which would dominate its group) are handled. They
@@ -203,9 +225,20 @@ the samples appearing in `maf_data` are used (with a message).
 Variant_Classification), "substitution" (the six pyrimidine-centred
 substitution classes, and indels) or any column of `maf_data`, such as the
 motif column added by [GAMBLR.utils::annotate_ssm_context] (e.g. WRCY:
-SITE / MOTIF / FALSE) or a trinucleotide context column. A unit counts
-once per bin, in the first class by legend order (most common first);
-classes beyond `max_classes` are combined as "other".
+SITE / MOTIF / FALSE) or a trinucleotide context column, or a column of
+`these_samples_metadata` such as COO_consensus (each mutation takes its
+sample's value; colours from [map_metadata_to_colours] unless
+`class_colours` is given, samples without a value as "NA"). A unit counts
+once per bin, in the first class by legend order (most common first, or
+`class_order`); classes beyond `max_classes` are combined as "other".
+
+`colour_by = "aid"` shows the signature of somatic hypermutation: each
+SNV is annotated with [GAMBLR.utils::annotate_ssm_context] (reference from
+BSgenome for `genome_build`, AID-type alleles required) and classed as
+"AID hotspot (WRCY)" (the C of WRCY or G of RGYW, mutated C>T/G or G>A/C),
+"Pol eta (WA)" (the A of WA or T of TW, mutated A>G/T or T>C/A), "Other
+SNV", or "Indel/MNV", in that fixed order and with fixed colours. It needs
+full MAF columns (Reference_Allele, Tumor_Seq_Allele2).
 }
 \examples{
 \dontrun{

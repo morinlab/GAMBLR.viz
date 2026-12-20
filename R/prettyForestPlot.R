@@ -65,7 +65,6 @@
 #' produces (and returns) ggplot object with a side-by-side forest plot
 #' and bar plot showing mutation incidences across two groups.
 #'
-#' @rawNamespace import(ggpubr, except = "get_legend")
 #' @import dplyr ggplot2 purrr tidyr GAMBLR.helpers
 #' @export
 #'
@@ -456,7 +455,7 @@ prettyForestPlot = function(maf,
     theme_Morons(base_size = base_size) +
     theme(axis.text.y = element_blank(), legend.position = legend_pos)
 
-  arranged_plot = ggarrange(
+  arranged_plot = arrange_plots(
     forest,
     bar,
     widths = c(1, 0.6),

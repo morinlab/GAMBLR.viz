@@ -103,6 +103,15 @@ map_metadata_to_colours = function(metadataColumns,
         these = c(these,"NA" = "white")
       }
       colours[[column]] = these
+    }else if(grepl("dlbclass", column, ignore.case = TRUE)){
+      # DLBClass clusters C1-C5 (DLBclass-tool's colours); "low confidence" calls (e.g. GAMBLR.chat's grouping) in grey
+      these = GAMBLR.helpers::get_gambl_colours("DLBClass", alpha = annoAlpha)
+      these = c(these, "low confidence" = unname(these["C0"]))
+      these = these[levels(options)]
+      if(!"NA" %in% names(these)){
+        these = c(these, "NA" = "white")
+      }
+      colours[[column]] = these
     }else if(grepl("lymphgen", column, ignore.case = TRUE)){
       these = GAMBLR.helpers::get_gambl_colours("lymphgen", alpha = annoAlpha)
       these = these[levels(options)]

@@ -8,6 +8,9 @@ pretty_event_association(
   assoc,
   style = "matrix",
   compare_to = NULL,
+  focus = NULL,
+  facet_by = NULL,
+  show_counts = TRUE,
   q_threshold = 0.05,
   max_log_odds_ratio = 3,
   max_neg_log_q = 10,
@@ -28,11 +31,24 @@ pretty_event_association(
 \arguments{
 \item{assoc}{Output of [GAMBLR.utils::pairwise_event_association].}
 
-\item{style}{"matrix" (default), "volcano" or "compare".}
+\item{style}{"matrix" (default), "focal", "volcano" or "compare".}
 
 \item{compare_to}{For `style = "compare"`, a second
 [GAMBLR.utils::pairwise_event_association] table for the same events,
-plotted on the x axis.}
+plotted on the x axis. For `style = "focal"`, a second table whose odds
+ratios are drawn as open squares, e.g. an adjusted run of the same pairs.}
+
+\item{focus}{For `style = "focal"`, the event whose associations are
+shown. Default: the table's `focus` column, when
+[GAMBLR.utils::pairwise_event_association] was given `focus_events`.
+Several events are drawn as panels.}
+
+\item{facet_by}{For `style = "focal"`, a column of `assoc` to panel on
+(e.g. an entity column the caller added before combining runs). Panels
+share one row order.}
+
+\item{show_counts}{For `style = "focal"`, label each row with the number of
+samples with both events out of those with the partner event. Default TRUE.}
 
 \item{q_threshold}{q value below which a pair is significant. Default 0.05.}
 
@@ -123,6 +139,19 @@ each event's chromosome. Clustering unadjusted results tends to recover
 a genomic instability cluster; burden-adjusted results show the
 remaining structure. This summarises pairwise statistics: groups it
 suggests are hypotheses to test at the sample level.
+
+\strong{"focal"}: one event's associations on their own, as a forest plot
+with a row per partner event: the log odds ratio with its confidence
+interval, ordered by effect size, co-occurring partners to the right of the
+zero line and mutually exclusive ones to the left. This is the per-gene
+view: pair the table with `focus_events` in
+[GAMBLR.utils::pairwise_event_association], whose `q_focus` column (the
+correction within that event's own pairs) is used when present. Give
+`compare_to` a second table for the same pairs, e.g. the burden- or
+covariate-adjusted run, and its odds ratios are drawn as open squares
+beside the filled ones, so an association that an adjustment explains away
+is visible as a point pulled towards the line. `facet_by` names a column to
+panel on, e.g. an entity column added by the caller when combining runs.
 
 \strong{"volcano"}: log odds ratio against -log10 q for every tested pair,
 with the most significant pairs labelled.

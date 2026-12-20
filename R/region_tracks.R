@@ -512,7 +512,7 @@ region_window = function(genes = NULL, flank = 5e6, region = NULL, chrom = NULL,
                       size = base_size / 3.8, fontface = "bold", vjust = 0.45,
                       inherit.aes = FALSE)
   }
-  p = p + scale_x_continuous(limits = c(start, end) / 1e6, expand = c(0, 0)) +
+  p = p + scale_x_continuous(limits = c(start, end) / 1e6, expand = c(0, 0), labels = .mb_labels) +
     scale_y_continuous(limits = c(0.75, n + 0.8), expand = c(0, 0)) +
     coord_cartesian(clip = "off") +
     theme_void(base_size = base_size) +
@@ -615,7 +615,7 @@ region_window = function(genes = NULL, flank = 5e6, region = NULL, chrom = NULL,
   facet_first = if(two_mirrored) NULL else group_label[[groups[1]]]
   .behind(p, .gene_layers(marks, start, end, base_size, with_labels = gene_labels,
                           label_facet = facet_first, facet_levels = group_label[groups])) +
-    scale_x_continuous(limits = c(start, end) / 1e6, expand = c(0, 0)) +
+    scale_x_continuous(limits = c(start, end) / 1e6, expand = c(0, 0), labels = .mb_labels) +
     labs(x = NULL, y = y_label) +
     theme_classic(base_size = base_size) +
     theme(strip.background = element_blank(), strip.placement = "outside",
@@ -693,7 +693,8 @@ region_window = function(genes = NULL, flank = 5e6, region = NULL, chrom = NULL,
 }
 
 # Mutation positions in a window, with a class for colour_by
-.ssm_points = function(maf_data, chrom, start, end, colour_by = NULL, max_classes = 8){
+.ssm_points = function(maf_data, chrom, start, end, colour_by = NULL, max_classes = 8,
+                       class_labels = NULL, class_order = NULL){
   maf = as.data.frame(maf_data)
   # the reduced format of get_ssm_by_regions(): start, sample_id, region_name
   if(!"Start_Position" %in% colnames(maf) &&
@@ -714,13 +715,21 @@ region_window = function(genes = NULL, flank = 5e6, region = NULL, chrom = NULL,
   class = NULL
   if(!is.null(colour_by)){
     class = .ssm_classes(maf, colour_by)
-    # keep the most common classes; the rest are "other"
-    top = names(sort(table(class), decreasing = TRUE))
+    # renamed classes (class_labels: old = new)
+    if(length(class_labels)){
+      hit = class %in% names(class_labels)
+      class[hit] = unname(class_labels[class[hit]])
+    }
+    # keep the most common classes (those in class_order first); the rest are "other"
+    by_freq = names(sort(table(class), decreasing = TRUE))
+    top = c(intersect(class_order, by_freq), setdiff(by_freq, class_order))
     if(length(top) > max_classes){
       class[!class %in% top[seq_len(max_classes - 1)]] = "other"
     }
-    levels = c(setdiff(names(sort(table(class), decreasing = TRUE)), c("other", "NA")),
-               intersect(c("other", "NA"), unique(class)))
+    present = unique(class)
+    levels = c(intersect(class_order, present),
+               setdiff(names(sort(table(class), decreasing = TRUE)), c(class_order, "other", "NA")),
+               setdiff(intersect(c("other", "NA"), present), class_order))
     class = factor(class, levels = levels)
   }
   out = data.frame(ID = as.character(maf$Tumor_Sample_Barcode),
@@ -728,6 +737,29 @@ region_window = function(genes = NULL, flank = 5e6, region = NULL, chrom = NULL,
                    stringsAsFactors = FALSE)
   if(!is.null(class)) out$class = class
   out
+}
+
+# colour_by = "aid": the somatic hypermutation classes, in stacking order, with their colours
+.aid_colours = c("AID hotspot (WRCY)" = "#C0392B", "Pol eta (WA)" = "#2E86C1",
+                 "Other SNV" = "#B8B8B8", "Indel/MNV" = "#5D5D5D")
+.aid_classes = function(maf_data, chrom, start, end, genome_build){
+  maf = as.data.frame(maf_data)
+  if(!all(c("Chromosome", "Start_Position", "Reference_Allele", "Tumor_Seq_Allele2") %in% colnames(maf))){
+    stop("colour_by = \"aid\" needs full MAF columns (Chromosome, Start_Position, Reference_Allele, ",
+         "Tumor_Seq_Allele2), not the reduced get_ssm_by_regions() format")
+  }
+  maf$aid_class = NA_character_
+  inw = gsub("^chr", "", as.character(maf$Chromosome)) == chrom & maf$Start_Position >= start &
+    maf$Start_Position <= end
+  if(any(inw)){
+    a = suppressMessages(GAMBLR.utils::annotate_ssm_context(maf[inw, , drop = FALSE], motif = c("WRCY", "WA"),
+                                                            index = c(3, 2), genome_build = genome_build,
+                                                            aid_alleles = TRUE))
+    maf$aid_class[inw] = ifelse(is.na(a$WRCY), "Indel/MNV",
+                         ifelse(a$WRCY == "SITE", "AID hotspot (WRCY)",
+                         ifelse(a$WA == "SITE", "Pol eta (WA)", "Other SNV")))
+  }
+  list(maf = maf, column = "aid_class")
 }
 
 # Classes for colour_by: "coding", "substitution" or a MAF column (e.g. a
@@ -968,6 +1000,34 @@ plot_sv_density = function(sv_data, region = NULL, chrom = NULL, start = NULL,
                        events = events, outliers = outlier_table) else combined
 }
 
+# The parts of chrom:start-end not covered by `covered`: a data frame with chrom (or chr/chromosome), start and end
+# columns, or "chr:start-end" strings. Chromosome names match with or without "chr". Returns a data frame of start/end.
+.uncovered_intervals = function(covered, chrom, start, end){
+  if(is.character(covered)){
+    m = regmatches(covered, regexec("^(chr)?([^:]+):([0-9,]+)-([0-9,]+)$", covered))
+    if(any(lengths(m) == 0)) stop("covered_regions strings must look like chr:start-end")
+    covered = data.frame(chrom = vapply(m, `[`, "", 3),
+                         start = as.numeric(gsub(",", "", vapply(m, `[`, "", 4))),
+                         end = as.numeric(gsub(",", "", vapply(m, `[`, "", 5))))
+  }
+  covered = as.data.frame(covered)
+  chrom_col = intersect(c("chrom", "chr", "chromosome", "Chromosome", "chr_name"), colnames(covered))[1]
+  if(is.na(chrom_col) || !all(c("start", "end") %in% colnames(covered))){
+    stop("covered_regions needs chrom, start and end columns (or chr:start-end strings)")
+  }
+  same = sub("^chr", "", as.character(covered[[chrom_col]])) == sub("^chr", "", as.character(chrom))
+  cov = covered[same & covered$end >= start & covered$start <= end, c("start", "end"), drop = FALSE]
+  cov = cov[order(cov$start), , drop = FALSE]
+  gaps = data.frame(start = numeric(0), end = numeric(0))
+  at = start
+  for(i in seq_len(nrow(cov))){
+    if(cov$start[i] > at) gaps = rbind(gaps, data.frame(start = at, end = cov$start[i]))
+    at = max(at, cov$end[i])
+  }
+  if(at < end) gaps = rbind(gaps, data.frame(start = at, end = end))
+  gaps
+}
+
 #' @title Plot simple somatic mutation density in a region
 #'
 #' @description Show, for one genomic window, how often samples (or
@@ -997,9 +1057,20 @@ plot_sv_density = function(sv_data, region = NULL, chrom = NULL, start = NULL,
 #' Variant_Classification), "substitution" (the six pyrimidine-centred
 #' substitution classes, and indels) or any column of `maf_data`, such as the
 #' motif column added by [GAMBLR.utils::annotate_ssm_context] (e.g. WRCY:
-#' SITE / MOTIF / FALSE) or a trinucleotide context column. A unit counts
-#' once per bin, in the first class by legend order (most common first);
-#' classes beyond `max_classes` are combined as "other".
+#' SITE / MOTIF / FALSE) or a trinucleotide context column, or a column of
+#' `these_samples_metadata` such as COO_consensus (each mutation takes its
+#' sample's value; colours from [map_metadata_to_colours] unless
+#' `class_colours` is given, samples without a value as "NA"). A unit counts
+#' once per bin, in the first class by legend order (most common first, or
+#' `class_order`); classes beyond `max_classes` are combined as "other".
+#'
+#' `colour_by = "aid"` shows the signature of somatic hypermutation: each
+#' SNV is annotated with [GAMBLR.utils::annotate_ssm_context] (reference from
+#' BSgenome for `genome_build`, AID-type alleles required) and classed as
+#' "AID hotspot (WRCY)" (the C of WRCY or G of RGYW, mutated C>T/G or G>A/C),
+#' "Pol eta (WA)" (the A of WA or T of TW, mutated A>G/T or T>C/A), "Other
+#' SNV", or "Indel/MNV", in that fixed order and with fixed colours. It needs
+#' full MAF columns (Reference_Allele, Tumor_Seq_Allele2).
 #'
 #' @param maf_data Mutations: a MAF (Tumor_Sample_Barcode, Chromosome,
 #' Start_Position, plus the columns `colour_by` needs), e.g. from
@@ -1026,9 +1097,23 @@ plot_sv_density = function(sv_data, region = NULL, chrom = NULL, start = NULL,
 #' `ssm_available` TRUE when it has that column (as from
 #' `GAMBLR.results::get_data_by_region`), otherwise all of them. See
 #' Details.
+#' @param covered_regions Optional regions the mutation data cover, e.g. the
+#' targets of a panel, or the regions a bundled data set stores all mutations
+#' for: a data frame with chrom, start and end columns, or "chr:start-end"
+#' strings. The rest of the window is shaded on every panel (with a caption),
+#' so an empty stretch isn't read as one without mutations. Default NULL
+#' (everything covered).
+#' @param uncovered_label The caption for the shaded parts: "Shaded: " and
+#' this. Default "no mutation data".
 #' @param measure "patients" (default), "samples" or "mutations".
-#' @param colour_by Optional class to stack by. See Details.
+#' @param colour_by Optional class to stack by: "coding", "substitution",
+#' "aid", or a column. See Details.
 #' @param max_classes Most classes shown; the rest are "other". Default 8.
+#' @param class_labels Optional named vector renaming classes in the legend,
+#' e.g. `c(SITE = "AID hotspot", MOTIF = "in motif", "FALSE" = "outside")`.
+#' Applied before `class_order` and `class_colours`, which use the new names.
+#' @param class_order Optional class names in the order to stack and list
+#' them (others follow, most common first). Default: most common first.
 #' @param outliers How samples with outlying numbers of events (e.g. a
 #' hypermutated sample, which would dominate its group) are handled. They
 #' are excluded from the plot and its denominator, with a message, by:
@@ -1115,7 +1200,9 @@ plot_ssm_density = function(maf_data, region = NULL, chrom = NULL, start = NULL,
                            isoforms = "distinct_ends", shade_genes = TRUE, other_genes = "auto",
                             these_samples_metadata = NULL, split_by = NULL,
                             split_order = NULL, ssm_samples = NULL,
+                            covered_regions = NULL, uncovered_label = "no mutation data",
                             measure = "patients", colour_by = NULL, max_classes = 8,
+                            class_labels = NULL, class_order = NULL,
                             outliers = "gap", outlier_ratio = 3, outlier_k = 1.5,
                             outlier_min_events = 20, outlier_scope = "window",
                             bin_size = NULL, bin_fraction = 0.01, max_bins = 2000,
@@ -1146,7 +1233,28 @@ plot_ssm_density = function(maf_data, region = NULL, chrom = NULL, start = NULL,
   if(nrow(units$map) == 0){
     stop("no samples with mutation data (among these_samples_metadata)")
   }
-  points = .ssm_points(maf_data, w$chrom, w$start, w$end, colour_by, max_classes)
+  # colour_by "aid": AID hotspot / pol eta / other SNV / indel classes from the reference sequence
+  if(identical(colour_by, "aid")){
+    aid = .aid_classes(maf_data, w$chrom, w$start, w$end, genome_build)
+    maf_data = aid$maf; colour_by = aid$column
+    if(is.null(class_order)) class_order = names(.aid_colours)
+    if(is.null(class_colours)) class_colours = .aid_colours
+  }
+  # colour_by a metadata column (e.g. COO_consensus): each mutation takes its sample's value
+  if(!is.null(colour_by) && !colour_by %in% c("coding", "substitution") &&
+     !colour_by %in% colnames(maf_data) && !is.null(these_samples_metadata) &&
+     colour_by %in% colnames(these_samples_metadata)){
+    md = as.data.frame(these_samples_metadata)
+    ids = if("Tumor_Sample_Barcode" %in% colnames(maf_data)) maf_data$Tumor_Sample_Barcode else maf_data$sample_id
+    maf_data[[colour_by]] = as.character(md[[colour_by]][match(as.character(ids), md$sample_id)])
+    if(is.null(class_colours)){
+      class_colours = .group_colours(unique(as.character(md[[colour_by]])), md, colour_by)
+    }
+    if(!is.null(class_colours) && !"NA" %in% names(class_colours)){
+      class_colours = c(class_colours, "NA" = "#ACADAF")
+    }
+  }
+  points = .ssm_points(maf_data, w$chrom, w$start, w$end, colour_by, max_classes, class_labels, class_order)
   all_ids = .ssm_sample_ids(maf_data)
   outlier_table = .find_outliers(points$ID[points$ID %in% units$map$ID],
                                  all_ids[all_ids %in% units$map$ID],
@@ -1171,6 +1279,17 @@ plot_ssm_density = function(maf_data, region = NULL, chrom = NULL, start = NULL,
                      class_colours = class_colours, mirror = mirror, y_scale = y_scale,
                      base_size = base_size) +
     labs(x = paste0("chr", w$chrom, " (Mb)"))
+  # sequence the mutation data don't cover (e.g. outside a panel's targets): shaded behind the bars, on every panel,
+  # so an empty stretch isn't read as one without mutations
+  if(!is.null(covered_regions)){
+    gaps = .uncovered_intervals(covered_regions, w$chrom, w$start, w$end)
+    if(nrow(gaps) > 0){
+      shade = annotate("rect", xmin = gaps$start / 1e6, xmax = gaps$end / 1e6, ymin = -Inf, ymax = Inf,
+                       fill = "grey50", alpha = 0.18)
+      p$layers = c(list(shade), p$layers)
+      p = p + labs(caption = paste0("Shaded: ", uncovered_label))
+    }
+  }
   combined = .with_gene_track(p, w, gene_track, base_size)
   if(return_data) list(plot = combined, region = w$region, density_plot = p, density = density,
                        events = events, outliers = outlier_table) else combined
@@ -1441,4 +1560,58 @@ plot_region_genes = function(region = NULL, chrom = NULL, start = NULL, end = NU
   other_genes = match.arg(other_genes, c("auto", "none", "all"))
   switch(other_genes, none = 0, all = Inf,
          auto = if(is.null(gene_models)) 30 else Inf)
+}
+
+# Axis labels in Mb with the fewest decimals that keep them distinct, so a window of a few hundred bases doesn't
+# repeat one rounded position under every tick
+.mb_labels = function(x){
+  ok = !is.na(x)
+  digits = 0
+  while(digits < 8 && anyDuplicated(formatC(x[ok], format = "f", digits = digits))) digits = digits + 1
+  out = rep(NA_character_, length(x))
+  out[ok] = formatC(x[ok], format = "f", digits = digits)
+  out
+}
+
+# Expression-change track for plot_cohort_CN_region(): one point per gene at its midpoint (Mb), the change in its
+# expression between samples with and without the copy number event at that gene, with its confidence interval, a
+# dashed line at the change expected from dosage alone, significant genes in black and the largest changes labelled.
+# `d` is a data frame with gene, start (and optionally end), and the columns named in `a` (value, lower, upper, q).
+.expression_track = function(d, chrom, start, end, direction, a, base_size, x_scale){
+  a = utils::modifyList(list(value = "difference", lower = "ci_lower", upper = "ci_upper", q = "q_value",
+                             max_q = 0.05, reference = if(direction == "gain") log2(1.5) else -1,
+                             n_labels = 5, label = "expression change\n(~log2, 95% CI)"), a)
+  d = as.data.frame(d)
+  needed = c("gene", "start", a$value)
+  if(!all(needed %in% colnames(d))){
+    stop("expression_data needs columns ", paste(needed, collapse = ", "), call. = FALSE)
+  }
+  if(!"end" %in% colnames(d)) d$end = d$start
+  if("chrom" %in% colnames(d)) d = d[sub("^chr", "", as.character(d$chrom)) == sub("^chr", "", chrom), , drop = FALSE]
+  d$x = (d$start + d$end) / 2 / 1e6
+  d = d[d$x >= start / 1e6 & d$x <= end / 1e6 & !is.na(d[[a$value]]), , drop = FALSE]
+  if(nrow(d) == 0) return(NULL)
+  d$y = d[[a$value]]
+  has_ci = all(c(a$lower, a$upper) %in% colnames(d))
+  d$sig = if(a$q %in% colnames(d)) !is.na(d[[a$q]]) & d[[a$q]] < a$max_q else TRUE
+  # labelled: the genes asked for (a$genes, e.g. those listed in a table beside the plot), otherwise the largest
+  # changes in the event's direction among significant genes
+  ord = order(if(direction == "gain") -d$y else d$y)
+  lab = if(length(a$genes)) d[d$gene %in% a$genes, , drop = FALSE] else
+    utils::head(d[ord, , drop = FALSE][d$sig[ord], , drop = FALSE], a$n_labels)
+  p = ggplot(d, aes(x = .data$x, y = .data$y)) +
+    geom_hline(yintercept = 0, colour = "grey75", linewidth = 0.3) +
+    (if(!is.null(a$reference) && !is.na(a$reference))
+      geom_hline(yintercept = a$reference, linetype = 2, colour = "grey45", linewidth = 0.3)) +
+    (if(has_ci) geom_errorbar(aes(ymin = .data[[a$lower]], ymax = .data[[a$upper]], colour = .data$sig),
+                              width = 0, alpha = 0.5, linewidth = 0.3)) +
+    geom_point(aes(colour = .data$sig), size = 1) +
+    ggrepel::geom_text_repel(data = lab, aes(label = .data$gene), size = base_size / 3.2, fontface = "italic",
+                             min.segment.length = 0, box.padding = 0.3, max.overlaps = Inf, seed = 1) +
+    scale_colour_manual(values = c(`TRUE` = "black", `FALSE` = "grey70"), guide = "none") +
+    x_scale + labs(x = NULL, y = a$label) +
+    theme_classic(base_size = base_size) +
+    theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(), axis.line.x = element_blank(),
+          axis.title.y = element_text(size = base_size * 0.8))
+  p
 }

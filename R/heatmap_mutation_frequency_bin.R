@@ -340,10 +340,9 @@ if(any(is.nan(matrix_show))){
   needsColour <- annoColumns[!annoColumns %in% names(customColours)]
   gamblColours <- NULL
   if (length(needsColour) > 0) {
-    gamblColours <- lapply(needsColour, function(x) {
-      colours <- GAMBLR.helpers::get_gambl_colours()[levels(meta_show[[x]])]
-      colours <- colours[unique(names(colours))][!is.na(names(colours))]
-    })
+    # the same per-column palettes as prettyOncoplot (e.g. POS/NEG FISH columns get the pos_neg colours; a plain
+    # lookup by value in get_gambl_colours() would take the first palette that names "POS")
+    gamblColours <- map_metadata_to_colours(needsColour, as.data.frame(meta_show), verbose = FALSE)[needsColour]
     names(gamblColours) <- needsColour
   }
   annoColoursTmp <- append(gamblColours, customColours)

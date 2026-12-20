@@ -1600,7 +1600,6 @@ fancy_v_sizedis = function(this_sample_id,
 #'
 #' @return Nothing.
 #'
-#' @rawNamespace import(ggpubr, except = "get_legend")
 #' @import ggplot2 dplyr GAMBLR.utils
 #' @export
 #'
@@ -1710,13 +1709,13 @@ comp_report = function(this_sample_id,
 )
   # Create a layour for 8 plots where the top row is 2 plots and the rest are
   # in 3-column setup
-  ggarrange(
-    ggarrange(
+  arrange_plots(
+    arrange_plots(
         ssm_chr, sv_chr,
         nrow = 1,
         ncol = 2
     ),
-    ggarrange(
+    arrange_plots(
         ssm_count, violine_plot, sv_count,
         sv_size, snv_plot, cns,
         nrow = 2,
